@@ -4,11 +4,8 @@ import type {
   LoadAllowlistResult,
   PublicConnectionStatus,
 } from "../../../shared/types.ts";
-import type {
-  AccountMeInfo,
-  StatusSummary,
-  UiState,
-} from "../contracts/engine_types.ts";
+import type { StatusSummary, UiState } from "../contracts/engine_types.ts";
+import type { AccountMeInfo } from "../contracts/storage_types.ts";
 
 const RECENT_UI_EVENTS_LIMIT = 50;
 

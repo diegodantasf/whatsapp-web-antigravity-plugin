@@ -354,6 +354,13 @@
       "contextConeExempt": false
     },
     {
+      "path": "sidecars/whatsapp-web/contracts/storage_types.ts",
+      "layer": "contracts",
+      "responsibility": "Encrypted SQLite store, DPAPI protector, media BLOB, and query result contracts",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "sidecars/whatsapp-web/domain/event_codec.ts",
       "layer": "domain",
       "responsibility": "Pure CapturedEvent sanitization and serialization codec",
@@ -363,7 +370,21 @@
     {
       "path": "sidecars/whatsapp-web/domain/message_extract.ts",
       "layer": "domain",
-      "responsibility": "Pure Baileys message layer unwrapping and text extraction",
+      "responsibility": "Pure Baileys message layer unwrapping and text/media extraction facade",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/media_extract.ts",
+      "layer": "domain",
+      "responsibility": "Pure extraction of all WhatsApp binary media formats and metadata",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/rich_message_extract.ts",
+      "layer": "domain",
+      "responsibility": "Pure extraction of locations, contacts, polls, events, albums, and interactive chat messages",
       "capabilities": [],
       "contextConeExempt": false
     },
@@ -463,6 +484,13 @@
       "layer": "infra",
       "responsibility": "Encrypted node:sqlite FTS5 database store persisted via AES-256-GCM + DPAPI",
       "capabilities": ["node:sqlite"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/sqlite_media.ts",
+      "layer": "infra",
+      "responsibility": "SQLite schema v2 migration and bounded encrypted media BLOB helpers",
+      "capabilities": [],
       "contextConeExempt": false
     },
     {
@@ -931,6 +959,13 @@
       "path": "tests/sqlite_store.test.ts",
       "layer": "test",
       "responsibility": "Encrypted node:sqlite persistence, FTS5 search, injection resistance, and crypto-shred tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/media_formats.test.ts",
+      "layer": "test",
+      "responsibility": "All WhatsApp chat media format extraction, encrypted SQLite BLOB storage, FTS5 search, and guarded retrieval tests",
       "capabilities": [],
       "contextConeExempt": false
     }

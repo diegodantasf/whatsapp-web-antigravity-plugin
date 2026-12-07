@@ -101,9 +101,73 @@ function validateLimitAndQuery(obj: Record<string, unknown>): string | null {
   return null;
 }
 
+export const MEDIA_EVENT_TYPES: readonly string[] = [
+  "image",
+  "video",
+  "gif",
+  "video_note",
+  "audio",
+  "voice_note",
+  "document",
+  "sticker",
+];
+
+const ALLOWED_EVENT_TYPE_FILTERS = new Set<string>([
+  "text",
+  "media",
+  ...MEDIA_EVENT_TYPES,
+  "location",
+  "live_location",
+  "contact",
+  "contacts",
+  "poll",
+  "poll_update",
+  "event",
+  "album",
+  "reaction",
+  "interactive",
+  "product",
+  "order",
+  "other",
+]);
+
+function validateTypeFilter(obj: Record<string, unknown>): string | null {
+  const rawType = ownProp(obj, "type");
+  if (rawType === undefined || rawType === null) return null;
+  if (typeof rawType !== "string" || !ALLOWED_EVENT_TYPE_FILTERS.has(rawType)) {
+    return `"type" must be one of: ${Array.from(ALLOWED_EVENT_TYPE_FILTERS).join(", ")}.`;
+  }
+  return null;
+}
+
+export function validateEventIdValue(
+  raw: unknown,
+): { ok: true; eventId: string } | { ok: false; error: string } {
+  if (typeof raw !== "string") {
+    return { ok: false, error: 'Missing required string "eventId" argument.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_SEARCH_QUERY_LENGTH) {
+    return {
+      ok: false,
+      error: `"eventId" must be a non-empty string (<= ${MAX_SEARCH_QUERY_LENGTH} chars).`,
+    };
+  }
+  if (FORBIDDEN_SEARCH_CHARS_RE.test(raw)) {
+    return {
+      ok: false,
+      error: '"eventId" contains forbidden control or BiDi characters.',
+    };
+  }
+  return { ok: true, eventId: trimmed };
+}
+
 export function validatePullFilterValues(
   obj: Record<string, unknown>,
 ): { ok: true } | { ok: false; error: string } {
-  const err = validateSinceAndDirection(obj) ?? validateLimitAndQuery(obj);
+  const err =
+    validateSinceAndDirection(obj) ??
+    validateLimitAndQuery(obj) ??
+    validateTypeFilter(obj);
   return err ? { ok: false, error: err } : { ok: true };
 }

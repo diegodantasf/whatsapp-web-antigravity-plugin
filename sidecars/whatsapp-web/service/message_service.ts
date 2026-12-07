@@ -26,7 +26,7 @@ import type {
   SendMessageResult,
   SendMessageSocketResponse,
   SqliteEventQuery,
-} from "../contracts/engine_types.ts";
+} from "../contracts/storage_types.ts";
 
 const DEFAULT_PULL_LIMIT = 50;
 const MAX_PULL_LIMIT = 200;
@@ -74,6 +74,10 @@ function queryEventsForPull(
     typeof args.query === "string" && args.query.trim()
       ? args.query.trim()
       : undefined;
+  const type =
+    typeof args.type === "string" && args.type.trim()
+      ? args.type.trim()
+      : undefined;
   const rawLimit = Number(args.limit);
   const limit =
     Number.isFinite(rawLimit) && rawLimit > 0
@@ -83,6 +87,7 @@ function queryEventsForPull(
     allowedJids,
     sinceMs,
     direction,
+    type,
     query,
     limit,
     order: "asc",

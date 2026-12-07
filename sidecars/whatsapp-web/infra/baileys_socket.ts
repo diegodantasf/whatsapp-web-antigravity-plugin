@@ -1,6 +1,7 @@
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   proto,
   useMultiFileAuthState,
@@ -12,18 +13,19 @@ import makeWASocket, {
 } from "baileys";
 import pino from "pino";
 import { isPlainObject, ownProp } from "../../../shared/json.ts";
-import type {
-  CanonicalIndividualJid,
-  ValidatedOutgoingText,
+import {
+  MAX_MEDIA_BYTES,
+  type CanonicalIndividualJid,
+  type ValidatedOutgoingText,
 } from "../../../shared/types.ts";
 import type {
   BaileysContactEvent,
   BaileysIncomingMessage,
   CreateBaileysSocketOptions,
-  SendMessageSocketResponse,
   SocketUserInfo,
   WhatsAppSocketPort,
 } from "../contracts/engine_types.ts";
+import type { SendMessageSocketResponse } from "../contracts/storage_types.ts";
 
 const FALLBACK_WA_VERSION: WAVersion = [2, 3000, 1025190524];
 const SUBSCRIBED_EVENTS: readonly (keyof BaileysEventMap)[] = [
@@ -58,7 +60,12 @@ function mapContactEvent(c: Partial<Contact>): BaileysContactEvent {
   };
 }
 
-function mapIncomingMessage(msg: WAMessage): BaileysIncomingMessage {
+const SILENT_LOGGER = pino({ level: "silent" });
+
+function mapIncomingMessage(
+  msg: WAMessage,
+  socket: WASocket,
+): BaileysIncomingMessage {
   return {
     key: {
       id: msg.key.id,
@@ -73,6 +80,22 @@ function mapIncomingMessage(msg: WAMessage): BaileysIncomingMessage {
       typeof msg.messageStubType === "number" ? msg.messageStubType : null,
     messageTimestamp: msg.messageTimestamp ?? null,
     pushName: msg.pushName ?? null,
+    downloadMedia: async () => {
+      try {
+        const buf = await downloadMediaMessage(
+          msg,
+          "buffer",
+          {},
+          {
+            reuploadRequest: socket.updateMediaMessage,
+            logger: SILENT_LOGGER,
+          },
+        );
+        return buf.byteLength <= MAX_MEDIA_BYTES ? buf : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -153,7 +176,7 @@ function buildSocketEventBindings(
     onMessagesUpsert: (handler) => {
       socket.ev.on("messages.upsert", (p) => {
         void handler({
-          messages: p.messages.map(mapIncomingMessage),
+          messages: p.messages.map((m) => mapIncomingMessage(m, socket)),
           type: p.type,
         });
       });
@@ -198,7 +221,7 @@ export async function createBaileysSocket(
   const socket = makeWASocket({
     version,
     auth: state,
-    logger: pino({ level: "silent" }),
+    logger: SILENT_LOGGER,
     browser: Browsers.windows("Antigravity WhatsApp"),
     markOnlineOnConnect: false,
     syncFullHistory: false,

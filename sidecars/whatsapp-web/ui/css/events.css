@@ -161,6 +161,33 @@
   word-break: break-word;
 }
 
+.media-meta-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--wa-fg-muted);
+}
+
+.media-preview {
+  margin-top: 6px;
+}
+
+.media-preview img,
+.media-preview video {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 6px;
+  display: block;
+}
+
+.media-preview audio {
+  width: 100%;
+  max-width: 320px;
+}
+
 .audit-reason {
   margin-top: 3px;
   color: var(--wa-fg-secondary);

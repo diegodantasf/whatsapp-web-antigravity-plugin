@@ -52,6 +52,23 @@ interface UiDiscoveredContact {
   lastSeenAt?: string;
 }
 
+interface UiEventMedia {
+  mimeType: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+  pageCount?: number;
+  caption?: string;
+  isVoiceNote?: boolean;
+  isGif?: boolean;
+  isAnimated?: boolean;
+  isViewOnce?: boolean;
+  hasBinary: boolean;
+  sha256?: string;
+}
+
 interface UiEventItem {
   id: string;
   timestamp: string;
@@ -66,6 +83,7 @@ interface UiEventItem {
   text: string;
   pushName?: string;
   source?: string;
+  media?: UiEventMedia;
 }
 
 interface UiAuditItem {
@@ -112,6 +130,16 @@ interface SearchEventsResponse {
   query?: string;
   count?: number;
   events?: UiEventItem[];
+}
+
+interface GetMediaResponse {
+  ok?: boolean;
+  error?: string;
+  eventId?: string;
+  mimeType?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  base64Data?: string;
 }
 
 type DomChild = Node | string | number | null | undefined | false;

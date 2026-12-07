@@ -23,6 +23,7 @@ export const HARD_DENY_PATTERNS: readonly string[] = [
   "/bridge/status",
   "/bridge/send",
   "/bridge/events",
+  "/bridge/media",
   "/bridge/contacts",
   "/api/state",
   "/api/connect",
@@ -30,6 +31,7 @@ export const HARD_DENY_PATTERNS: readonly string[] = [
   "/api/logout",
   "/api/events/clear",
   "/api/events/search",
+  "/api/events/media",
   "/api/contacts/upsert",
   "/api/contacts/remove",
 ];

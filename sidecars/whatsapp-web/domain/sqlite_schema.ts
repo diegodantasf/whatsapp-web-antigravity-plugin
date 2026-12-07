@@ -4,14 +4,23 @@ import {
   toCanonicalIndividualJid,
   toCanonicalLidJid,
 } from "../../../shared/jid.ts";
-import { isPlainObject, ownProp } from "../../../shared/json.ts";
+import {
+  isPlainObject,
+  ownProp,
+  parseJsonUnknown,
+} from "../../../shared/json.ts";
+import {
+  buildFtsMatchQuery,
+  MEDIA_EVENT_TYPES,
+} from "../../../shared/search_query.ts";
 import type {
   CapturedEvent,
   DiscoveredContact,
   MessageDirection,
+  StoredMediaPayload,
 } from "../../../shared/types.ts";
-import type { SqliteEventQuery } from "../contracts/engine_types.ts";
-import { buildFtsMatchQuery } from "../../../shared/search_query.ts";
+import type { SqliteEventQuery } from "../contracts/storage_types.ts";
+import { parseEventMediaMetadata } from "./event_codec.ts";
 
 export type SqlParamValue = string | number | null;
 
@@ -21,6 +30,8 @@ export interface BuiltEventQuery {
 }
 
 export const SQLITE_SCHEMA_SQL = `
+PRAGMA foreign_keys = ON;
+
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY NOT NULL,
   timestamp TEXT NOT NULL,
@@ -34,7 +45,10 @@ CREATE TABLE IF NOT EXISTS events (
   type TEXT NOT NULL,
   text TEXT NOT NULL,
   push_name TEXT NOT NULL,
-  source TEXT NOT NULL
+  source TEXT NOT NULL,
+  media_json TEXT,
+  media_file_name TEXT NOT NULL DEFAULT '',
+  media_mime_type TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_contact_ts
@@ -43,31 +57,61 @@ CREATE INDEX IF NOT EXISTS idx_events_ts
   ON events(unix_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_events_expires
   ON events(expires_at);
+CREATE INDEX IF NOT EXISTS idx_events_type
+  ON events(type, unix_ts DESC);
+
+CREATE TABLE IF NOT EXISTS event_media (
+  event_id TEXT PRIMARY KEY NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  mime_type TEXT NOT NULL,
+  file_name TEXT,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  data BLOB NOT NULL
+);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
   text,
   contact_label,
   push_name,
+  type,
+  media_file_name,
+  media_mime_type,
   content='events',
   content_rowid='rowid',
   tokenize='unicode61 remove_diacritics 2'
 );
 
 CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events BEGIN
-  INSERT INTO events_fts(rowid, text, contact_label, push_name)
-  VALUES (new.rowid, new.text, new.contact_label, new.push_name);
+  INSERT INTO events_fts(
+    rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
+  ) VALUES (
+    new.rowid, new.text, new.contact_label, new.push_name, new.type,
+    new.media_file_name, new.media_mime_type
+  );
 END;
 
 CREATE TRIGGER IF NOT EXISTS events_ad AFTER DELETE ON events BEGIN
-  INSERT INTO events_fts(events_fts, rowid, text, contact_label, push_name)
-  VALUES ('delete', old.rowid, old.text, old.contact_label, old.push_name);
+  INSERT INTO events_fts(
+    events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
+  ) VALUES (
+    'delete', old.rowid, old.text, old.contact_label, old.push_name, old.type,
+    old.media_file_name, old.media_mime_type
+  );
 END;
 
 CREATE TRIGGER IF NOT EXISTS events_au AFTER UPDATE ON events BEGIN
-  INSERT INTO events_fts(events_fts, rowid, text, contact_label, push_name)
-  VALUES ('delete', old.rowid, old.text, old.contact_label, old.push_name);
-  INSERT INTO events_fts(rowid, text, contact_label, push_name)
-  VALUES (new.rowid, new.text, new.contact_label, new.push_name);
+  INSERT INTO events_fts(
+    events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
+  ) VALUES (
+    'delete', old.rowid, old.text, old.contact_label, old.push_name, old.type,
+    old.media_file_name, old.media_mime_type
+  );
+  INSERT INTO events_fts(
+    rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
+  ) VALUES (
+    new.rowid, new.text, new.contact_label, new.push_name, new.type,
+    new.media_file_name, new.media_mime_type
+  );
 END;
 
 CREATE TABLE IF NOT EXISTS discovered_contacts (
@@ -87,8 +131,9 @@ export const UPSERT_EVENT_SQL = `
 INSERT INTO events (
   id, timestamp, unix_ts, ingested_at, expires_at,
   contact_jid, contact_phone, contact_label,
-  direction, type, text, push_name, source
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  direction, type, text, push_name, source,
+  media_json, media_file_name, media_mime_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   timestamp = excluded.timestamp,
   unix_ts = excluded.unix_ts,
@@ -101,7 +146,21 @@ ON CONFLICT(id) DO UPDATE SET
   type = excluded.type,
   text = excluded.text,
   push_name = excluded.push_name,
-  source = excluded.source
+  source = excluded.source,
+  media_json = excluded.media_json,
+  media_file_name = excluded.media_file_name,
+  media_mime_type = excluded.media_mime_type
+`;
+
+export const UPSERT_MEDIA_SQL = `
+INSERT INTO event_media (event_id, mime_type, file_name, size_bytes, sha256, data)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(event_id) DO UPDATE SET
+  mime_type = excluded.mime_type,
+  file_name = excluded.file_name,
+  size_bytes = excluded.size_bytes,
+  sha256 = excluded.sha256,
+  data = excluded.data
 `;
 
 export const UPSERT_DISCOVERED_SQL = `
@@ -131,9 +190,14 @@ export function rowToCapturedEvent(row: unknown): CapturedEvent | null {
   const id = strCol(row, "id");
   const contactJid = toCanonicalIndividualJid(ownProp(row, "contact_jid"));
   if (!id || !contactJid) return null;
-  const rawDir = strCol(row, "direction");
   const direction: MessageDirection =
-    rawDir === "outgoing" ? "outgoing" : "incoming";
+    strCol(row, "direction") === "outgoing" ? "outgoing" : "incoming";
+  const rawMediaJson = strCol(row, "media_json");
+  const parsedMedia = rawMediaJson ? parseJsonUnknown(rawMediaJson) : null;
+  const media =
+    parsedMedia && parsedMedia.ok
+      ? parseEventMediaMetadata(parsedMedia.value)
+      : undefined;
   return {
     id,
     timestamp: strCol(row, "timestamp"),
@@ -148,6 +212,35 @@ export function rowToCapturedEvent(row: unknown): CapturedEvent | null {
     text: strCol(row, "text"),
     pushName: sanitizeLabel(strCol(row, "push_name")),
     source: strCol(row, "source") || "live",
+    ...(media ? { media } : {}),
+  };
+}
+
+export function rowToStoredMediaPayload(
+  row: unknown,
+): StoredMediaPayload | null {
+  if (!isPlainObject(row)) return null;
+  const eventId = strCol(row, "event_id");
+  const contactJid = toCanonicalIndividualJid(ownProp(row, "contact_jid"));
+  const mimeType = strCol(row, "mime_type");
+  const rawData = ownProp(row, "data");
+  if (
+    !eventId ||
+    !contactJid ||
+    !mimeType ||
+    !(rawData instanceof Uint8Array)
+  ) {
+    return null;
+  }
+  const fileName = strCol(row, "file_name") || undefined;
+  return {
+    eventId,
+    contactJid,
+    mimeType,
+    ...(fileName ? { fileName } : {}),
+    sizeBytes: numCol(row, "size_bytes") || rawData.byteLength,
+    sha256: strCol(row, "sha256"),
+    data: rawData,
   };
 }
 
@@ -180,24 +273,27 @@ function appendAllowedJidFilter(
   return true;
 }
 
-function appendFtsFilter(
-  rawQuery: string | undefined,
+function appendFtsAndTypeFilters(
+  opts: SqliteEventQuery,
   where: string[],
   params: SqlParamValue[],
 ): { ok: boolean; joinClause: string } {
-  if (!rawQuery || rawQuery.trim().length === 0) {
-    return { ok: true, joinClause: "" };
+  let joinClause = "";
+  if (opts.query && opts.query.trim().length > 0) {
+    const matchExpr = buildFtsMatchQuery(opts.query);
+    if (!matchExpr) return { ok: false, joinClause: "" };
+    where.push("events_fts MATCH ?");
+    params.push(matchExpr);
+    joinClause = "JOIN events_fts ON events_fts.rowid = e.rowid";
   }
-  const matchExpr = buildFtsMatchQuery(rawQuery);
-  if (!matchExpr) {
-    return { ok: false, joinClause: "" };
+  if (opts.type === "media") {
+    where.push(`e.type IN (${MEDIA_EVENT_TYPES.map(() => "?").join(", ")})`);
+    params.push(...MEDIA_EVENT_TYPES);
+  } else if (typeof opts.type === "string" && opts.type.length > 0) {
+    where.push("e.type = ?");
+    params.push(opts.type);
   }
-  where.push("events_fts MATCH ?");
-  params.push(matchExpr);
-  return {
-    ok: true,
-    joinClause: "JOIN events_fts ON events_fts.rowid = e.rowid",
-  };
+  return { ok: true, joinClause };
 }
 
 export function buildEventQuerySql(
@@ -206,7 +302,7 @@ export function buildEventQuerySql(
   const where: string[] = [];
   const params: SqlParamValue[] = [];
   if (!appendAllowedJidFilter(opts.allowedJids, where, params)) return null;
-  const fts = appendFtsFilter(opts.query, where, params);
+  const fts = appendFtsAndTypeFilters(opts, where, params);
   if (!fts.ok) return null;
 
   if (typeof opts.sinceMs === "number" && Number.isFinite(opts.sinceMs)) {
@@ -246,5 +342,8 @@ export function bindEventParams(ev: CapturedEvent): SqlParamValue[] {
     ev.text,
     ev.pushName,
     ev.source,
+    ev.media ? JSON.stringify(ev.media) : null,
+    ev.media?.fileName ?? "",
+    ev.media?.mimeType ?? "",
   ];
 }

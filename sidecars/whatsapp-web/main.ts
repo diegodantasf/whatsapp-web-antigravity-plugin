@@ -146,6 +146,17 @@ function registerDataApiRoutes(
     },
     "POST",
   );
+  app.api(
+    "/api/events/media",
+    (data) => {
+      if (!isPlainObject(data)) {
+        return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
+      }
+      const res = engine.getEventMedia({ eventId: ownProp(data, "eventId") });
+      return jsonResponse(res, res.ok ? 200 : res.statusCode || 400);
+    },
+    "POST",
+  );
 }
 
 function registerApiRoutes(

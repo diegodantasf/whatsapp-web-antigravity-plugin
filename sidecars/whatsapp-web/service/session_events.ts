@@ -11,7 +11,6 @@ import {
   type ValidatedOutgoingText,
 } from "../../../shared/types.ts";
 import type {
-  AccountMeInfo,
   BaileysContactEvent,
   BaileysIncomingMessage,
   ConnectionUpdateEvent,
@@ -20,10 +19,13 @@ import type {
   IngestMessageOptions,
   OnWhatsAppResultItem,
   RecordLidMappingOptions,
-  SendMessageSocketResponse,
   SocketUserInfo,
   WhatsAppSocketPort,
 } from "../contracts/engine_types.ts";
+import type {
+  AccountMeInfo,
+  SendMessageSocketResponse,
+} from "../contracts/storage_types.ts";
 import type {
   ConnectionEvent,
   ConnectionGuard,

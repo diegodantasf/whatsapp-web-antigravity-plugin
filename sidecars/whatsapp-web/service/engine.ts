@@ -31,12 +31,9 @@ import {
   createStateViewDeps,
 } from "./engine_state_view.ts";
 import { createLidRegistry } from "./lid_registry.ts";
-import { createEventSearchFn } from "./event_query_service.ts";
+import { createEventQueryHelpers } from "./event_query_service.ts";
 import { ingestIncomingMessage } from "./message_ingest.ts";
-import {
-  createMessageService,
-  type MessageService,
-} from "./message_service.ts";
+import { createMessageService } from "./message_service.ts";
 import type { SessionLifecycle } from "./session_events.ts";
 import { createSessionLifecycle } from "./session_lifecycle.ts";
 
@@ -201,11 +198,14 @@ function wireMessaging(
   contacts: ContactManager,
   options: SidecarEngineOptions,
   nowFn: () => number,
-): { messageService: MessageService; ingestMessage: IngestFn } {
+) {
   const { lidRegistry, eventStore, discoveredStore, session } = stores;
   const customSendFn = options.sendFn ?? null;
   const pruneMemoryEvents = (): void => {
     eventStore.pruneExpired({ checkDisk: false });
+  };
+  const syncForPull = (): void => {
+    eventStore.syncDiskAndMemory(FULL_SYNC_OPTS);
   };
 
   const ingestMessage: IngestFn = (waMsg, opts) =>
@@ -221,6 +221,7 @@ function wireMessaging(
         hasEventId: eventStore.hasId,
         hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
         appendEvent: eventStore.appendEvent,
+        downloadMedia: options.downloadMediaFn,
       },
       waMsg,
       opts,
@@ -237,7 +238,7 @@ function wireMessaging(
     canSendNow: () => Boolean(customSendFn) || session.isConnected(),
     sendText: (jid, text) =>
       customSendFn ? customSendFn(jid, text) : session.sendText(jid, text),
-    syncEventsForPull: () => eventStore.syncDiskAndMemory(FULL_SYNC_OPTS),
+    syncEventsForPull: syncForPull,
     pruneMemoryEvents,
     hasEventId: eventStore.hasId,
     hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
@@ -245,7 +246,14 @@ function wireMessaging(
     queryEvents: eventStore.queryEvents,
     recordAudit: eventStore.recordAudit,
   });
-  return { messageService, ingestMessage };
+  const queries = createEventQueryHelpers({
+    overrideDataDir: options.dataDir,
+    syncEventsForPull: syncForPull,
+    queryEvents: eventStore.queryEvents,
+    getEventMedia: eventStore.getEventMedia,
+    recordAudit: eventStore.recordAudit,
+  });
+  return { messageService, ingestMessage, ...queries };
 }
 
 function initializeEngineState(
@@ -279,12 +287,8 @@ export function createSidecarEngine(
   const stores = wireStoresAndSession(paths, options, nowFn);
   const { lidRegistry, eventStore, discoveredStore, session } = stores;
   const contacts = wireContacts(stores, options, nowFn);
-  const { messageService, ingestMessage } = wireMessaging(
-    stores,
-    contacts,
-    options,
-    nowFn,
-  );
+  const { messageService, ingestMessage, searchEvents, getEventMedia } =
+    wireMessaging(stores, contacts, options, nowFn);
   const viewDeps = createStateViewDeps({
     eventStore,
     discoveredStore,
@@ -300,6 +304,7 @@ export function createSidecarEngine(
       getStatusSummary,
       listAllowedContacts: contacts.listAllowedContacts,
       pullEvents: messageService.pullEvents,
+      getEventMedia,
       sendMessage: messageService.sendMessage,
     },
   });
@@ -308,12 +313,6 @@ export function createSidecarEngine(
     contacts,
     overrideDataDir,
   );
-
-  const searchEvents = createEventSearchFn({
-    overrideDataDir,
-    syncEventsForPull: () => eventStore.syncDiskAndMemory(FULL_SYNC_OPTS),
-    queryEvents: eventStore.queryEvents,
-  });
   const close = async (): Promise<void> => {
     if (pruneTimer) clearInterval(pruneTimer);
     pruneTimer = null;
@@ -330,6 +329,7 @@ export function createSidecarEngine(
     logout: session.logout,
     ingestMessage,
     pullEvents: messageService.pullEvents,
+    getEventMedia,
     searchEvents,
     sendMessage: messageService.sendMessage,
     pruneExpiredEvents: eventStore.pruneExpired,

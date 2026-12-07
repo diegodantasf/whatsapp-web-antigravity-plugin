@@ -1,11 +1,17 @@
 import { isPlainObject, ownProp } from "../../../shared/json.ts";
+import {
+  extractBinaryMediaContent,
+  type ExtractedMessageContent,
+  type UnwrapFlags,
+} from "./media_extract.ts";
+import { extractRichChatContent } from "./rich_message_extract.ts";
 
-export interface ExtractedMessageContent {
-  type: string;
-  text: string;
-}
-
-const MAX_UNWRAP_DEPTH = 6;
+const MAX_UNWRAP_DEPTH = 8;
+const VIEW_ONCE_WRAPPERS = new Set<string>([
+  "viewOnceMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+]);
 const DIRECT_WRAPPER_KEYS = [
   "ephemeralMessage",
   "viewOnceMessage",
@@ -13,6 +19,11 @@ const DIRECT_WRAPPER_KEYS = [
   "viewOnceMessageV2Extension",
   "documentWithCaptionMessage",
   "deviceSentMessage",
+  "associatedChildMessage",
+  "botInvokeMessage",
+  "lottieStickerMessage",
+  "groupStatusMessage",
+  "groupStatusMessageV2",
 ] as const;
 
 function readObjectProp(
@@ -28,44 +39,58 @@ function readStringProp(obj: Record<string, unknown>, key: string): string {
   return typeof val === "string" ? val : "";
 }
 
-function unwrapOneLayer(
-  inner: Record<string, unknown>,
-): Record<string, unknown> | null {
+function unwrapOneLayer(inner: Record<string, unknown>): {
+  next: Record<string, unknown>;
+  viewOnce: boolean;
+  lottie: boolean;
+} | null {
   for (const key of DIRECT_WRAPPER_KEYS) {
     const wrapper = readObjectProp(inner, key);
     const nested = wrapper ? readObjectProp(wrapper, "message") : null;
     if (nested) {
-      return nested;
+      return {
+        next: nested,
+        viewOnce: VIEW_ONCE_WRAPPERS.has(key),
+        lottie: key === "lottieStickerMessage",
+      };
     }
+  }
+  const template = readObjectProp(inner, "templateMessage");
+  const hydrated = template
+    ? (readObjectProp(template, "hydratedTemplate") ??
+      readObjectProp(template, "hydratedFourRowTemplate"))
+    : null;
+  if (hydrated) {
+    return { next: hydrated, viewOnce: false, lottie: false };
   }
   const edited = readObjectProp(inner, "editedMessage");
   const editedMsg = edited ? readObjectProp(edited, "message") : null;
-  if (!editedMsg) {
-    return null;
-  }
+  if (!editedMsg) return null;
   const protoMsg = readObjectProp(editedMsg, "protocolMessage");
   const protoEdited = protoMsg
     ? readObjectProp(protoMsg, "editedMessage")
     : null;
-  return protoEdited ?? editedMsg;
+  return { next: protoEdited ?? editedMsg, viewOnce: false, lottie: false };
 }
 
-function unwrapMessageLayers(msg: unknown): Record<string, unknown> | null {
-  if (!isPlainObject(msg)) {
-    return null;
-  }
+function unwrapMessageLayers(
+  msg: unknown,
+): { inner: Record<string, unknown>; flags: UnwrapFlags } | null {
+  if (!isPlainObject(msg)) return null;
   let inner: Record<string, unknown> = msg;
+  let isViewOnce = false;
+  let isLottie = false;
   for (let depth = 0; depth < MAX_UNWRAP_DEPTH; depth += 1) {
-    const next = unwrapOneLayer(inner);
-    if (!next || next === inner) {
-      break;
-    }
-    inner = next;
+    const stepped = unwrapOneLayer(inner);
+    if (!stepped || stepped.next === inner) break;
+    if (stepped.viewOnce) isViewOnce = true;
+    if (stepped.lottie) isLottie = true;
+    inner = stepped.next;
   }
-  return inner;
+  return { inner, flags: { isViewOnce, isLottie } };
 }
 
-function extractTextOrMedia(
+function extractTextOrReaction(
   inner: Record<string, unknown>,
 ): ExtractedMessageContent | null {
   const conversation = ownProp(inner, "conversation");
@@ -77,56 +102,10 @@ function extractTextOrMedia(
   if (extBody) {
     return { type: "text", text: String(extBody) };
   }
-  const image = readObjectProp(inner, "imageMessage");
-  if (image) {
-    return {
-      type: "image",
-      text: readStringProp(image, "caption") || "[image]",
-    };
+  const hydratedText = readStringProp(inner, "hydratedContentText");
+  if (hydratedText) {
+    return { type: "text", text: hydratedText };
   }
-  const video = readObjectProp(inner, "videoMessage");
-  if (video) {
-    return {
-      type: "video",
-      text: readStringProp(video, "caption") || "[video]",
-    };
-  }
-  const audio = readObjectProp(inner, "audioMessage");
-  if (audio) {
-    const isPtt = Boolean(ownProp(audio, "ptt"));
-    return { type: "audio", text: isPtt ? "[voice note]" : "[audio]" };
-  }
-  return null;
-}
-
-function extractDocumentOrSticker(
-  inner: Record<string, unknown>,
-): ExtractedMessageContent | null {
-  const doc = readObjectProp(inner, "documentMessage");
-  if (doc) {
-    const fileName = readStringProp(doc, "fileName") || "document";
-    const rawCaption = readStringProp(doc, "caption");
-    const caption = rawCaption ? ` - ${rawCaption}` : "";
-    return { type: "document", text: `[document: ${fileName}]${caption}` };
-  }
-  if (readObjectProp(inner, "stickerMessage")) {
-    return { type: "sticker", text: "[sticker]" };
-  }
-  const loc = readObjectProp(inner, "locationMessage");
-  if (loc) {
-    const lat = ownProp(loc, "degreesLatitude");
-    const lng = ownProp(loc, "degreesLongitude");
-    return {
-      type: "location",
-      text: `[location: ${String(lat)}, ${String(lng)}]`,
-    };
-  }
-  return null;
-}
-
-function extractInteractiveOrProtocol(
-  inner: Record<string, unknown>,
-): ExtractedMessageContent | null {
   const reaction = readObjectProp(inner, "reactionMessage");
   if (reaction) {
     return {
@@ -134,17 +113,12 @@ function extractInteractiveOrProtocol(
       text: readStringProp(reaction, "text") || "[reaction removed]",
     };
   }
-  const contact = readObjectProp(inner, "contactMessage");
-  if (contact) {
-    const displayName = readStringProp(contact, "displayName") || "vcard";
-    return { type: "contact", text: `[contact: ${displayName}]` };
-  }
-  const poll =
-    readObjectProp(inner, "pollCreationMessage") ??
-    readObjectProp(inner, "pollCreationMessageV3");
-  if (poll) {
-    return { type: "poll", text: `[poll: ${readStringProp(poll, "name")}]` };
-  }
+  return null;
+}
+
+function extractProtocol(
+  inner: Record<string, unknown>,
+): ExtractedMessageContent | null {
   if (
     readObjectProp(inner, "protocolMessage") ||
     readObjectProp(inner, "senderKeyDistributionMessage")
@@ -155,14 +129,16 @@ function extractInteractiveOrProtocol(
 }
 
 export function extractMessageContent(msg: unknown): ExtractedMessageContent {
-  const inner = unwrapMessageLayers(msg);
-  if (!inner) {
+  const unwrapped = unwrapMessageLayers(msg);
+  if (!unwrapped) {
     return { type: "unknown", text: "" };
   }
+  const { inner, flags } = unwrapped;
   return (
-    extractTextOrMedia(inner) ??
-    extractDocumentOrSticker(inner) ??
-    extractInteractiveOrProtocol(inner) ?? {
+    extractTextOrReaction(inner) ??
+    extractBinaryMediaContent(inner, flags) ??
+    extractRichChatContent(inner) ??
+    extractProtocol(inner) ?? {
       type: "other",
       text: "[unsupported message type]",
     }

@@ -2,6 +2,7 @@ import { loadAllowlist } from "../shared/allowlist_read.ts";
 import { appendAudit } from "../shared/audit_store.ts";
 import { isPlainObject, ownProp } from "../shared/json.ts";
 import {
+  evaluateGetMedia,
   evaluatePullEvents,
   evaluateSendMessage,
 } from "../shared/policy_eval.ts";
@@ -113,6 +114,7 @@ async function handlePullEvents(
   }
   const since = ownProp(args, "since");
   const direction = ownProp(args, "direction");
+  const type = ownProp(args, "type");
   const query = ownProp(args, "query");
   const limit = ownProp(args, "limit");
   return callBridge(
@@ -122,9 +124,50 @@ async function handlePullEvents(
       contacts: verdict.contacts.map((contact) => contact.jid),
       ...(since !== undefined ? { since } : {}),
       ...(direction !== undefined ? { direction } : {}),
+      ...(type !== undefined ? { type } : {}),
       ...(query !== undefined ? { query } : {}),
       ...(limit !== undefined ? { limit } : {}),
     },
+    overrideDataDir,
+  );
+}
+
+async function handleGetMedia(
+  args: Record<string, unknown>,
+  overrideDataDir?: string,
+): Promise<Record<string, unknown>> {
+  const loaded = loadAllowlist(overrideDataDir);
+  if (!loaded.ok) {
+    appendAudit(
+      {
+        source: "mcp",
+        action: "whatsapp_get_media",
+        decision: "deny",
+        reason: loaded.error,
+      },
+      overrideDataDir,
+    );
+    return { ok: false, code: "POLICY_ERROR", error: loaded.error };
+  }
+  const verdict = evaluateGetMedia(loaded.policy, args);
+  if (!verdict.allowed) {
+    appendAudit(
+      {
+        source: "mcp",
+        action: "whatsapp_get_media",
+        decision: "deny",
+        code: verdict.code,
+        target: extractAuditTarget(args, ["eventId"]),
+        reason: verdict.reason,
+      },
+      overrideDataDir,
+    );
+    return { ok: false, code: verdict.code, error: verdict.reason };
+  }
+  return callBridge(
+    "POST",
+    "/bridge/media",
+    { eventId: verdict.eventId },
     overrideDataDir,
   );
 }
@@ -192,6 +235,9 @@ export async function handleToolCall(
   }
   if (name === "whatsapp_pull_events") {
     return handlePullEvents(args, overrideDataDir);
+  }
+  if (name === "whatsapp_get_media") {
+    return handleGetMedia(args, overrideDataDir);
   }
   if (name === "whatsapp_send_message") {
     return handleSendMessage(args, overrideDataDir);

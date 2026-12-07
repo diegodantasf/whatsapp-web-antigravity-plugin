@@ -10,11 +10,14 @@ import { errorMessage } from "../../../shared/types.ts";
 import type {
   EngineBridgeInfo,
   ListAllowedContactsResult,
-  PullEventsResult,
-  SendMessageResult,
   StartedBridgeInfo,
   StatusSummary,
 } from "../contracts/engine_types.ts";
+import type {
+  GetMediaResult,
+  PullEventsResult,
+  SendMessageResult,
+} from "../contracts/storage_types.ts";
 import { removeBridgeFileIfOwned, writeBridgeFile } from "./bridge_file.ts";
 
 const MAX_BRIDGE_BODY_BYTES = 64 * 1024;
@@ -25,6 +28,7 @@ export interface BridgeServerHandlers {
   getStatusSummary: () => StatusSummary;
   listAllowedContacts: () => ListAllowedContactsResult;
   pullEvents: (args: Record<string, unknown>) => PullEventsResult;
+  getEventMedia: (args: Record<string, unknown>) => GetMediaResult;
   sendMessage: (args: Record<string, unknown>) => Promise<SendMessageResult>;
 }
 
@@ -136,7 +140,7 @@ function rejectPayloadTooLarge(
 }
 
 async function dispatchPostBody(
-  pathname: "/bridge/events" | "/bridge/send",
+  pathname: "/bridge/events" | "/bridge/media" | "/bridge/send",
   rawBody: string,
   res: ServerResponse,
   handlers: BridgeServerHandlers,
@@ -157,6 +161,11 @@ async function dispatchPostBody(
       sendJson(res, result.ok ? 200 : result.statusCode || 403, result);
       return;
     }
+    if (pathname === "/bridge/media") {
+      const result = handlers.getEventMedia(parsedBody);
+      sendJson(res, result.ok ? 200 : result.statusCode || 403, result);
+      return;
+    }
     const result = await handlers.sendMessage(parsedBody);
     sendJson(res, result.ok ? 200 : result.statusCode || 403, result);
   } catch (err) {
@@ -168,7 +177,7 @@ async function dispatchPostBody(
 }
 
 function handleBridgePost(
-  pathname: "/bridge/events" | "/bridge/send",
+  pathname: "/bridge/events" | "/bridge/media" | "/bridge/send",
   req: IncomingMessage,
   res: ServerResponse,
   handlers: BridgeServerHandlers,
@@ -233,7 +242,9 @@ function handleBridgeRequest(
   }
   if (
     req.method === "POST" &&
-    (url.pathname === "/bridge/events" || url.pathname === "/bridge/send")
+    (url.pathname === "/bridge/events" ||
+      url.pathname === "/bridge/media" ||
+      url.pathname === "/bridge/send")
   ) {
     handleBridgePost(url.pathname, req, res, state.handlers);
     return;

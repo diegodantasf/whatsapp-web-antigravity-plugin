@@ -1,11 +1,15 @@
 import { resolveAllowedContact } from "./contact_match.ts";
 import { isIndividualJid } from "./jid.ts";
 import { isPlainObject, ownProp } from "./json.ts";
-import { validatePullFilterValues } from "./search_query.ts";
+import {
+  validateEventIdValue,
+  validatePullFilterValues,
+} from "./search_query.ts";
 import {
   MAX_MESSAGE_LENGTH,
   type AllowlistPolicy,
   type ContactEntry,
+  type GetMediaVerdict,
   type PullEventsVerdict,
   type SendMessageVerdict,
   type ValidatedOutgoingText,
@@ -16,9 +20,11 @@ const ALLOWED_PULL_KEYS = new Set([
   "contacts",
   "since",
   "direction",
+  "type",
   "query",
   "limit",
 ]);
+const ALLOWED_GET_MEDIA_KEYS = new Set(["eventId"]);
 const ALLOWED_SEND_RECIPIENT_KEYS = [
   "contact",
   "to",
@@ -67,7 +73,7 @@ function validatePullKeysAndFlags(
     if (!ALLOWED_PULL_KEYS.has(key)) {
       return denyVerdict(
         "INVALID_ARGS",
-        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, direction, query, limit.`,
+        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, direction, type, query, limit.`,
       );
     }
   }
@@ -178,6 +184,38 @@ export function evaluatePullEvents(
     );
   }
   return { allowed: true, contacts: pullAllowed };
+}
+
+export function evaluateGetMedia(
+  policy: AllowlistPolicy | null | undefined,
+  args: unknown = {},
+): GetMediaVerdict {
+  if (!isPlainObject(args)) {
+    return denyVerdict(
+      "INVALID_ARGS",
+      "get_media arguments must be a JSON object.",
+    );
+  }
+  for (const key of Object.keys(args)) {
+    if (!ALLOWED_GET_MEDIA_KEYS.has(key)) {
+      return denyVerdict(
+        "INVALID_ARGS",
+        `Unsupported argument "${key}" for whatsapp_get_media. Allowed keys: eventId.`,
+      );
+    }
+  }
+  const checkedId = validateEventIdValue(ownProp(args, "eventId"));
+  if (!checkedId.ok) return denyVerdict("INVALID_ARGS", checkedId.error);
+  const pullAllowed = (policy?.contacts ?? []).filter(
+    (c) => isIndividualJid(c.jid) && c.allowPull === true,
+  );
+  if (pullAllowed.length === 0) {
+    return denyVerdict(
+      "NO_PULL_CONTACTS",
+      "No 1:1 contacts are currently enabled for pulling WhatsApp media.",
+    );
+  }
+  return { allowed: true, eventId: checkedId.eventId, contacts: pullAllowed };
 }
 
 function extractUniqueSendField(

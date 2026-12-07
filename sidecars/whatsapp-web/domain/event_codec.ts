@@ -5,7 +5,69 @@ import {
   getEffectiveEventTimeMs,
   isTimestampExpired,
 } from "../../../shared/ttl.ts";
-import type { CapturedEvent, MessageDirection } from "../../../shared/types.ts";
+import type {
+  CapturedEvent,
+  EventMediaMetadata,
+  MessageDirection,
+} from "../../../shared/types.ts";
+
+function readOptPosInt(
+  obj: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  const val = ownProp(obj, key);
+  return typeof val === "number" && Number.isFinite(val) && val > 0
+    ? Math.floor(val)
+    : undefined;
+}
+
+function parseMediaNumericFields(
+  raw: Record<string, unknown>,
+): Partial<EventMediaMetadata> {
+  const fileSizeBytes = readOptPosInt(raw, "fileSizeBytes");
+  const width = readOptPosInt(raw, "width");
+  const height = readOptPosInt(raw, "height");
+  const durationSeconds = readOptPosInt(raw, "durationSeconds");
+  const pageCount = readOptPosInt(raw, "pageCount");
+  return {
+    ...(fileSizeBytes !== undefined ? { fileSizeBytes } : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    ...(pageCount !== undefined ? { pageCount } : {}),
+  };
+}
+
+function parseMediaFlags(
+  raw: Record<string, unknown>,
+): Partial<EventMediaMetadata> {
+  return {
+    ...(ownProp(raw, "isVoiceNote") === true ? { isVoiceNote: true } : {}),
+    ...(ownProp(raw, "isGif") === true ? { isGif: true } : {}),
+    ...(ownProp(raw, "isAnimated") === true ? { isAnimated: true } : {}),
+    ...(ownProp(raw, "isViewOnce") === true ? { isViewOnce: true } : {}),
+  };
+}
+
+export function parseEventMediaMetadata(
+  raw: unknown,
+): EventMediaMetadata | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const mimeType = readStr(raw, "mimeType");
+  if (!mimeType) return undefined;
+  const fileName = readStr(raw, "fileName") || undefined;
+  const caption = readStr(raw, "caption") || undefined;
+  const sha256 = readStr(raw, "sha256") || undefined;
+  return {
+    mimeType,
+    ...(fileName ? { fileName } : {}),
+    ...(caption ? { caption } : {}),
+    ...parseMediaNumericFields(raw),
+    ...parseMediaFlags(raw),
+    hasBinary: ownProp(raw, "hasBinary") === true,
+    ...(sha256 ? { sha256 } : {}),
+  };
+}
 
 function readStr(
   obj: Record<string, unknown>,
@@ -53,6 +115,7 @@ function parseCapturedEvent(
     "expiresAt",
     computeExpiresAtIso(effectiveMs, eventTtlMs),
   );
+  const media = parseEventMediaMetadata(ownProp(raw, "media"));
   return {
     id,
     timestamp,
@@ -67,6 +130,7 @@ function parseCapturedEvent(
     text: readStr(raw, "text"),
     pushName: readStr(raw, "pushName"),
     source: readStr(raw, "source", "live"),
+    ...(media ? { media } : {}),
   };
 }
 

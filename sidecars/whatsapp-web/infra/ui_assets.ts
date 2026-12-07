@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { readTextFile } from "../../../shared/fs_read.ts";
 
 const UI_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'";
 
 export const UI_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": UI_CSP,

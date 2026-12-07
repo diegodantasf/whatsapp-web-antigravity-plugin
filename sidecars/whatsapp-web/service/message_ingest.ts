@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   CONTACT_LIFECYCLE_FSM,
   deriveContactLifecycleState,
@@ -12,19 +12,24 @@ import {
   isTimestampExpired,
   toSafeTimestamp,
 } from "../../../shared/ttl.ts";
-import type {
-  CanonicalIndividualJid,
-  CanonicalLidJid,
-  CapturedEvent,
-  ContactEntry,
-  LoadAllowlistResult,
+import {
+  MAX_MEDIA_BYTES,
+  type CanonicalIndividualJid,
+  type CanonicalLidJid,
+  type CapturedEvent,
+  type ContactEntry,
+  type EventMediaMetadata,
+  type LoadAllowlistResult,
 } from "../../../shared/types.ts";
 import type {
-  AccountMeInfo,
   BaileysIncomingMessage,
   IngestMessageOptions,
   IngestMessageResult,
 } from "../contracts/engine_types.ts";
+import type {
+  AccountMeInfo,
+  SaveMediaBlobInput,
+} from "../contracts/storage_types.ts";
 import { extractMessageContent } from "../domain/message_extract.ts";
 
 export interface ResolvedMessageCandidates {
@@ -51,16 +56,65 @@ export interface MessageIngestDeps {
   pruneMemoryEvents: () => void;
   hasEventId: (id: string) => boolean;
   hasActiveEventsForContact: (jid: string) => boolean;
-  appendEvent: (event: CapturedEvent) => void;
+  appendEvent: (event: CapturedEvent, mediaBlob?: SaveMediaBlobInput) => void;
+  downloadMedia?: (waMsg: BaileysIncomingMessage) => Promise<Uint8Array | null>;
 }
 
-function storeValidatedIncomingMessage(
+async function resolveOptionalMediaBlob(
+  deps: MessageIngestDeps,
+  waMsg: BaileysIncomingMessage,
+  media: EventMediaMetadata | undefined,
+  downloadable: boolean | undefined,
+): Promise<{
+  media: EventMediaMetadata | undefined;
+  blob: SaveMediaBlobInput | undefined;
+}> {
+  if (!media || !downloadable) return { media, blob: undefined };
+  if (
+    media.fileSizeBytes !== undefined &&
+    media.fileSizeBytes > MAX_MEDIA_BYTES
+  ) {
+    return { media, blob: undefined };
+  }
+  const dl = deps.downloadMedia ?? waMsg.downloadMedia;
+  if (!dl) return { media, blob: undefined };
+  let rawBytes: Uint8Array | null = null;
+  try {
+    rawBytes = await dl(waMsg);
+  } catch {
+    return { media, blob: undefined };
+  }
+  if (
+    !rawBytes ||
+    rawBytes.byteLength === 0 ||
+    rawBytes.byteLength > MAX_MEDIA_BYTES
+  ) {
+    return { media, blob: undefined };
+  }
+  const sha256 = createHash("sha256").update(rawBytes).digest("hex");
+  return {
+    media: {
+      ...media,
+      fileSizeBytes: rawBytes.byteLength,
+      hasBinary: true,
+      sha256,
+    },
+    blob: {
+      mimeType: media.mimeType,
+      fileName: media.fileName,
+      sha256,
+      data: rawBytes,
+    },
+  };
+}
+
+async function storeValidatedIncomingMessage(
   deps: MessageIngestDeps,
   waMsg: BaileysIncomingMessage,
   contact: ContactEntry,
   currentState: ContactLifecycleState,
   source: string,
-): IngestMessageResult {
+): Promise<IngestMessageResult> {
   const extracted = extractMessageContent(waMsg.message);
   if (extracted.type === "protocol") {
     return { ingested: false, reason: "protocol_message_ignored" };
@@ -100,6 +154,12 @@ function storeValidatedIncomingMessage(
     ? deps.getAccountMe()?.name || "Me"
     : sanitizeLabel(typeof waMsg.pushName === "string" ? waMsg.pushName : "") ||
       contact.label;
+  const { media, blob } = await resolveOptionalMediaBlob(
+    deps,
+    waMsg,
+    extracted.media,
+    extracted.downloadable,
+  );
   const event: CapturedEvent = {
     id: msgId,
     timestamp: ts.iso,
@@ -114,9 +174,10 @@ function storeValidatedIncomingMessage(
     text: extracted.text,
     pushName,
     source,
+    ...(media ? { media } : {}),
   };
   deps.pruneMemoryEvents();
-  deps.appendEvent(event);
+  deps.appendEvent(event, blob);
   return { ingested: true, event };
 }
 
@@ -174,7 +235,7 @@ export async function ingestIncomingMessage(
   if (!contact || contact.allowPull !== true) {
     return rejectDisallowedIncoming(deps, waMsg, resolved, state);
   }
-  return storeValidatedIncomingMessage(
+  return await storeValidatedIncomingMessage(
     deps,
     waMsg,
     contact,

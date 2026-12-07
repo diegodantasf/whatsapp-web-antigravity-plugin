@@ -2,6 +2,8 @@ export const POLICY_VERSION = 1 as const;
 export const POLICY_MODE = "individual_only" as const;
 export const MAX_MESSAGE_LENGTH = 4096;
 export const MAX_SEARCH_QUERY_LENGTH = 200;
+export const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+export const MAX_TOTAL_MEDIA_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_EVENT_TTL_DAYS = 14;
 export const DEFAULT_EVENT_TTL_MS =
   DEFAULT_EVENT_TTL_DAYS * 24 * 60 * 60 * 1000;
@@ -48,6 +50,33 @@ export type LoadAllowlistResult =
   | { ok: true; exists: boolean; path: string; policy: AllowlistPolicy }
   | { ok: false; exists: true; path: string; error: string };
 
+export interface EventMediaMetadata {
+  mimeType: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+  pageCount?: number;
+  caption?: string;
+  isVoiceNote?: boolean;
+  isGif?: boolean;
+  isAnimated?: boolean;
+  isViewOnce?: boolean;
+  hasBinary: boolean;
+  sha256?: string;
+}
+
+export interface StoredMediaPayload {
+  eventId: string;
+  contactJid: CanonicalIndividualJid;
+  mimeType: string;
+  fileName?: string;
+  sizeBytes: number;
+  sha256: string;
+  data: Uint8Array;
+}
+
 export interface CapturedEvent {
   id: string;
   timestamp: string;
@@ -62,6 +91,7 @@ export interface CapturedEvent {
   text: string;
   pushName: string;
   source: string;
+  media?: EventMediaMetadata;
 }
 
 export interface DiscoveredContact {
@@ -139,6 +169,10 @@ export type ResolveContactResult =
 
 export type PullEventsVerdict =
   | { allowed: true; contacts: ContactEntry[] }
+  | { allowed: false; code: string; reason: string };
+
+export type GetMediaVerdict =
+  | { allowed: true; eventId: string; contacts: ContactEntry[] }
   | { allowed: false; code: string; reason: string };
 
 export type SendMessageVerdict =

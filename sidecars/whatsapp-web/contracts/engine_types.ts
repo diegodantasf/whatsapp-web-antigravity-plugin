@@ -4,27 +4,26 @@ import type {
   CapturedEvent,
   ContactEntry,
   DiscoveredContact,
-  MessageDirection,
   POLICY_MODE,
   PluginPaths,
   PublicConnectionStatus,
   ValidatedOutgoingText,
 } from "../../../shared/types.ts";
+import type {
+  AccountMeInfo,
+  AllowedContactSummary,
+  DpapiProtector,
+  GetMediaResult,
+  PullEventsResult,
+  SearchEventsResult,
+  SendMessageResult,
+  SendMessageSocketResponse,
+} from "./storage_types.ts";
 
 export interface SocketUserInfo {
   id?: string | null;
   name?: string | null;
   lid?: string | null;
-}
-
-export interface AccountMeInfo {
-  jid: string;
-  phone: string;
-  name: string;
-}
-
-export interface SendMessageSocketResponse {
-  key?: { id?: string | null };
 }
 
 export interface OnWhatsAppResultItem {
@@ -47,6 +46,7 @@ export interface BaileysIncomingMessage {
   messageStubType?: number | null;
   messageTimestamp?: number | string | { toNumber(): unknown } | null;
   pushName?: string | null;
+  downloadMedia?: () => Promise<Uint8Array | null>;
 }
 
 export interface ConnectionUpdateEvent {
@@ -120,47 +120,6 @@ export interface WhatsAppSocketPort {
   ): void;
 }
 
-export interface DpapiProtector {
-  readonly scheme: string;
-  protect(plain: Buffer): Buffer;
-  unprotect(cipher: Buffer): Buffer;
-}
-
-export interface SqliteEventQuery {
-  readonly allowedJids?: ReadonlySet<string> | null;
-  readonly sinceMs?: number;
-  readonly direction?: MessageDirection;
-  readonly query?: string;
-  readonly limit?: number;
-  readonly order?: "asc" | "desc";
-}
-
-export interface PruneSqliteEventsOptions {
-  readonly nowMs: number;
-  readonly eventTtlMs: number;
-  readonly allowedJids?: ReadonlySet<string> | null;
-  readonly maxEvents?: number;
-}
-
-export interface EncryptedSqliteStore {
-  upsertEvent(event: CapturedEvent): void;
-  upsertEventsBatch(events: readonly CapturedEvent[]): void;
-  hasEventId(id: string): boolean;
-  hasEventsForContact(jid: string): boolean;
-  getEventCount(): number;
-  queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
-  pruneEvents(opts: PruneSqliteEventsOptions): number;
-  purgeContactEvents(jid: string): number;
-  clearEvents(): void;
-  replaceDiscovered(contacts: readonly DiscoveredContact[]): void;
-  listDiscovered(): DiscoveredContact[];
-  pruneDiscovered(nowMs: number, eventTtlMs: number): number;
-  clearDiscovered(): void;
-  persist(): boolean;
-  resetEncryptedDb(): boolean;
-  close(): void;
-}
-
 export interface SidecarEngineOptions {
   dataDir?: string;
   sendFn?: (
@@ -176,6 +135,9 @@ export interface SidecarEngineOptions {
   nowFn?: () => number;
   ownJids?: readonly string[];
   dpapiProtector?: DpapiProtector;
+  downloadMediaFn?: (
+    waMsg: BaileysIncomingMessage,
+  ) => Promise<Uint8Array | null>;
 }
 
 export interface DisconnectResult {
@@ -191,44 +153,10 @@ export type IngestMessageResult =
   | { ingested: true; event: CapturedEvent }
   | { ingested: false; reason: string };
 
-export interface AllowedContactSummary {
-  jid: CanonicalIndividualJid;
-  phone: string;
-  label: string;
-}
-
 export interface PublicContactSummary extends AllowedContactSummary {
   allowPull: boolean;
   allowSend: boolean;
 }
-
-export type PullEventsResult =
-  | {
-      ok: true;
-      ttlDays: number;
-      contacts: AllowedContactSummary[];
-      count: number;
-      events: CapturedEvent[];
-    }
-  | { ok: false; statusCode: number; code: string; error: string };
-
-export type SearchEventsResult =
-  | {
-      ok: true;
-      query: string;
-      count: number;
-      events: CapturedEvent[];
-    }
-  | { ok: false; error: string };
-
-export type SendMessageResult =
-  | {
-      ok: true;
-      messageId: string;
-      timestamp: string;
-      to: AllowedContactSummary;
-    }
-  | { ok: false; statusCode: number; code: string; error: string };
 
 export interface PruneExpiredEventsOptions {
   rewriteDisk?: boolean;
@@ -324,6 +252,7 @@ export interface SidecarEngine {
     options?: IngestMessageOptions,
   ): Promise<IngestMessageResult>;
   pullEvents(args?: Record<string, unknown>): PullEventsResult;
+  getEventMedia(args?: Record<string, unknown>): GetMediaResult;
   searchEvents(query?: unknown, limit?: unknown): SearchEventsResult;
   sendMessage(args?: Record<string, unknown>): Promise<SendMessageResult>;
   pruneExpiredEvents(options?: PruneExpiredEventsOptions): number;

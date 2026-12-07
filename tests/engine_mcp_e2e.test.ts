@@ -104,6 +104,7 @@ async function verifyMcpRpcSession(
       "whatsapp_status",
       "whatsapp_list_contacts",
       "whatsapp_pull_events",
+      "whatsapp_get_media",
       "whatsapp_send_message",
     ],
   );

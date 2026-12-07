@@ -54,6 +54,7 @@ const NON_WA_MCP_SIDECAR_MARKERS: readonly string[] = [
   "whatsapp.db",
   "/bridge/send",
   "/bridge/events",
+  "/bridge/media",
 ];
 
 function denyFile(reason: string, target?: string): FileGuardOutcome {

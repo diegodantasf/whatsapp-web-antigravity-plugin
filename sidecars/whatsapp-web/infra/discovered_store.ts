@@ -23,7 +23,7 @@ import type {
   CanonicalLidJid,
   DiscoveredContact,
 } from "../../../shared/types.ts";
-import type { EncryptedSqliteStore } from "../contracts/engine_types.ts";
+import type { EncryptedSqliteStore } from "../contracts/storage_types.ts";
 import type { AtRestCipher } from "./dpapi_key_store.ts";
 
 const MAX_DISCOVERED_CONTACTS = 500;

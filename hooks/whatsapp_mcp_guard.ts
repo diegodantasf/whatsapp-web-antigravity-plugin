@@ -1,6 +1,7 @@
 import { loadAllowlist } from "../shared/allowlist_read.ts";
 import { ownProp } from "../shared/json.ts";
 import {
+  evaluateGetMedia,
   evaluatePullEvents,
   evaluateSendMessage,
 } from "../shared/policy_eval.ts";
@@ -149,6 +150,44 @@ function evaluateSendAction(
   };
 }
 
+function evaluateGetMediaAction(
+  action: string,
+  toolArgs: Record<string, unknown>,
+  overrideDataDir?: string,
+): WhatsAppMcpOutcome {
+  const loaded = loadAllowlist(overrideDataDir);
+  if (!loaded.ok) {
+    return {
+      stage: "policy",
+      dispatchEvent: "WA_TOOL_PULL",
+      policyEvent: "ALLOWLIST_ERROR",
+      reason: loaded.error,
+      audit: { action, reason: loaded.error },
+    };
+  }
+  const verdict = evaluateGetMedia(loaded.policy, toolArgs);
+  if (!verdict.allowed) {
+    return {
+      stage: "policy",
+      dispatchEvent: "WA_TOOL_PULL",
+      policyEvent: "POLICY_DENIED",
+      reason: verdict.reason,
+      audit: {
+        action,
+        code: verdict.code,
+        target: extractAuditTarget(toolArgs, ["eventId"]),
+        reason: verdict.reason,
+      },
+    };
+  }
+  return {
+    stage: "policy",
+    dispatchEvent: "WA_TOOL_PULL",
+    policyEvent: "POLICY_PERMITTED",
+    audit: { action, target: verdict.eventId },
+  };
+}
+
 export function evaluateWhatsAppMcpAction(
   mcpCall: WhatsAppMcpCall,
   overrideDataDir?: string,
@@ -174,6 +213,9 @@ export function evaluateWhatsAppMcpAction(
   }
   if (action === "whatsapp_pull_events") {
     return evaluatePullAction(action, mcpCall.toolArgs, overrideDataDir);
+  }
+  if (action === "whatsapp_get_media") {
+    return evaluateGetMediaAction(action, mcpCall.toolArgs, overrideDataDir);
   }
   if (action === "whatsapp_send_message") {
     return evaluateSendAction(action, mcpCall.toolArgs, overrideDataDir);

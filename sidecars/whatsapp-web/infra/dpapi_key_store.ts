@@ -29,7 +29,7 @@ import type {
   CapturedEvent,
   DiscoveredContact,
 } from "../../../shared/types.ts";
-import type { DpapiProtector } from "../contracts/engine_types.ts";
+import type { DpapiProtector } from "../contracts/storage_types.ts";
 
 const DPAPI_SCHEME = "dpapi-current-user";
 const RAW_FALLBACK_SCHEME = "raw-file-0600";

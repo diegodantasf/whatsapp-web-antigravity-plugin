@@ -1,3 +1,4 @@
+import { postSidecarApi, toErrorMessage } from "./api.js";
 import { el, fmtTime, replaceContent, textNode } from "./dom.js";
 
 const EMPTY_EVENTS_TEXT =
@@ -70,6 +71,92 @@ function groupEventsByContact(list, allowlistByJid) {
 }
 
 /**
+ * Format a compact human-readable media summary string.
+ * @param {UiEventMedia} media
+ * @returns {string}
+ */
+function formatMediaSummary(media) {
+  const parts = [media.mimeType];
+  if (media.fileName) parts.push(media.fileName);
+  if (media.width && media.height) parts.push(`${media.width}x${media.height}`);
+  if (media.durationSeconds) parts.push(`${media.durationSeconds}s`);
+  if (media.fileSizeBytes) {
+    const kb = Math.max(1, Math.round(media.fileSizeBytes / 1024));
+    parts.push(`${kb} KB`);
+  }
+  return parts.join(" \u2022 ");
+}
+
+/**
+ * Render decrypted binary media inside a preview host using safe DOM elements.
+ * @param {HTMLElement} host
+ * @param {GetMediaResponse} res
+ */
+function renderLoadedMedia(host, res) {
+  const mime = res.mimeType || "application/octet-stream";
+  const b64 = res.base64Data || "";
+  const dataUrl = `data:${mime};base64,${b64}`;
+  if (mime.startsWith("image/")) {
+    const img = el("img", {
+      attrs: { src: dataUrl, alt: res.fileName || "image" },
+    });
+    replaceContent(host, [img]);
+    return;
+  }
+  if (mime.startsWith("audio/")) {
+    const audio = el("audio", { attrs: { controls: "", src: dataUrl } });
+    replaceContent(host, [audio]);
+    return;
+  }
+  if (mime.startsWith("video/")) {
+    const video = el("video", { attrs: { controls: "", src: dataUrl } });
+    replaceContent(host, [video]);
+    return;
+  }
+  const link = el("a", {
+    className: "btn btn-sm",
+    text: `Download ${res.fileName || "attachment"}`,
+    attrs: { href: dataUrl, download: res.fileName || "attachment" },
+  });
+  replaceContent(host, [link]);
+}
+
+/**
+ * Build the media metadata pill and optional lazy load button for media events.
+ * @param {UiEventItem} ev
+ * @returns {HTMLDivElement | null}
+ */
+function buildMediaBar(ev) {
+  if (!ev.media) return null;
+  const bar = el("div", { className: "media-meta-bar" }, [
+    el("span", { text: formatMediaSummary(ev.media) }),
+  ]);
+  if (!ev.media.hasBinary) return bar;
+  const previewHost = el("div", { className: "media-preview hidden" });
+  const btn = el("button", {
+    className: "btn btn-sm",
+    text: "Load media",
+    attrs: { type: "button" },
+  });
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "Loading...";
+    try {
+      /** @type {GetMediaResponse} */
+      const res = await postSidecarApi("/api/events/media", { eventId: ev.id });
+      previewHost.classList.remove("hidden");
+      renderLoadedMedia(previewHost, res);
+      btn.remove();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = toErrorMessage(err);
+    }
+  });
+  bar.append(btn);
+  return el("div", undefined, [bar, previewHost]);
+}
+
+/**
  * Render a single incoming or outgoing event row using safe DOM builders.
  * @param {UiEventItem} ev
  * @returns {HTMLDivElement}
@@ -93,7 +180,12 @@ function buildEventRow(ev) {
     el("span", { text: fmtTime(ev.timestamp) }),
   ]);
   const body = el("div", { className: "event-text", text: ev.text || "" });
-  return el("div", { className: `event-row ${dirClass}` }, [meta, body]);
+  const mediaBar = buildMediaBar(ev);
+  return el("div", { className: `event-row ${dirClass}` }, [
+    meta,
+    body,
+    mediaBar,
+  ]);
 }
 
 /**

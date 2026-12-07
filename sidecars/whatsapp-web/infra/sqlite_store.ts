@@ -11,8 +11,9 @@ import type {
 import type {
   EncryptedSqliteStore,
   PruneSqliteEventsOptions,
+  SaveMediaBlobInput,
   SqliteEventQuery,
-} from "../contracts/engine_types.ts";
+} from "../contracts/storage_types.ts";
 import {
   bindEventParams,
   buildEventQuerySql,
@@ -23,6 +24,11 @@ import {
   UPSERT_EVENT_SQL,
 } from "../domain/sqlite_schema.ts";
 import type { AtRestCipher } from "./dpapi_key_store.ts";
+import {
+  migrateSqliteSchemaV2,
+  readEventMediaFromDb,
+  saveEventMediaInTx,
+} from "./sqlite_media.ts";
 
 export interface EncryptedSqliteStoreOptions {
   readonly dbPath: string;
@@ -52,6 +58,8 @@ function openInitializedDb(initialBytes: Uint8Array | null): DatabaseSync {
       return fresh;
     }
   }
+  db.exec("PRAGMA foreign_keys = ON");
+  migrateSqliteSchemaV2(db);
   db.exec(SQLITE_SCHEMA_SQL);
   return db;
 }
@@ -106,6 +114,19 @@ function trimEventsOverflow(db: DatabaseSync, maxEvents: number): number {
     )
     .run(maxEvents);
   return Number(res.changes ?? 0);
+}
+
+function upsertSingleEventImpl(
+  state: SqliteStoreState,
+  event: CapturedEvent,
+  mediaBlob?: SaveMediaBlobInput,
+): void {
+  runTransaction(state.db, () => {
+    state.db.prepare(UPSERT_EVENT_SQL).run(...bindEventParams(event));
+    if (mediaBlob) saveEventMediaInTx(state.db, event.id, mediaBlob);
+    trimEventsOverflow(state.db, state.maxEvents);
+  });
+  persistDb(state);
 }
 
 function upsertEventsBatchImpl(
@@ -275,7 +296,8 @@ export function createEncryptedSqliteStore(
   };
 
   return {
-    upsertEvent: (event) => upsertEventsBatchImpl(state, [event]),
+    upsertEvent: (event, mediaBlob) =>
+      upsertSingleEventImpl(state, event, mediaBlob),
     upsertEventsBatch: (events) => upsertEventsBatchImpl(state, events),
     hasEventId: (id) =>
       readCount(
@@ -292,6 +314,7 @@ export function createEncryptedSqliteStore(
     getEventCount: () =>
       readCount(state.db, "SELECT COUNT(*) AS c FROM events"),
     queryEvents: (opts) => queryEventsImpl(state, opts),
+    getEventMedia: (eventId) => readEventMediaFromDb(state.db, eventId),
     pruneEvents: (opts) => pruneEventsImpl(state, opts),
     purgeContactEvents: (jid) => purgeContactEventsImpl(state, jid),
     clearEvents: () => {

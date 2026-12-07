@@ -50,11 +50,26 @@ async function handleToolsCall(
   }
   const toolArgs = rawToolArgs ?? {};
   const result = await handleToolCall(toolName, toolArgs, overrideDataDir);
+  const content: Record<string, unknown>[] = [
+    { type: "text", text: JSON.stringify(result, null, 2) },
+  ];
+  const mimeType = ownProp(result, "mimeType");
+  const base64Data = ownProp(result, "base64Data");
+  if (
+    toolName === "whatsapp_get_media" &&
+    result.ok === true &&
+    typeof mimeType === "string" &&
+    mimeType.startsWith("image/") &&
+    typeof base64Data === "string" &&
+    base64Data.length > 0
+  ) {
+    content.push({ type: "image", data: base64Data, mimeType });
+  }
   return {
     jsonrpc: "2.0",
     id,
     result: {
-      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      content,
       isError: result.ok === false,
     },
   };

@@ -15,12 +15,14 @@ import {
   type AuditRecordInput,
   type CapturedEvent,
   type PluginPaths,
+  type StoredMediaPayload,
 } from "../../../shared/types.ts";
+import type { PruneExpiredEventsOptions } from "../contracts/engine_types.ts";
 import type {
   EncryptedSqliteStore,
-  PruneExpiredEventsOptions,
+  SaveMediaBlobInput,
   SqliteEventQuery,
-} from "../contracts/engine_types.ts";
+} from "../contracts/storage_types.ts";
 import { filterValidEvents, isFreshAuditEntry } from "../domain/event_codec.ts";
 import type { AtRestCipher, UnwrapOutcome } from "./dpapi_key_store.ts";
 
@@ -52,11 +54,12 @@ export interface EventStore {
   purgeContact(jid: string): number;
   hasId(id: string): boolean;
   hasActiveEventsForContact(jid: string): boolean;
-  appendEvent(event: CapturedEvent): void;
+  appendEvent(event: CapturedEvent, mediaBlob?: SaveMediaBlobInput): void;
   clearAllWithAudit(): { ok: true };
   clearAllBestEffort(): boolean;
   getAllEvents(): readonly CapturedEvent[];
   queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
+  getEventMedia(eventId: string): StoredMediaPayload | null;
   getCount(): number;
   readRecentAudit(maxLines?: number): unknown[];
   recordAudit(entry: AuditRecordInput): boolean;
@@ -227,7 +230,8 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
     hasId: (id) => state.sqliteStore.hasEventId(id),
     hasActiveEventsForContact: (jid) =>
       state.sqliteStore.hasEventsForContact(jid),
-    appendEvent: (event) => state.sqliteStore.upsertEvent(event),
+    appendEvent: (event, mediaBlob) =>
+      state.sqliteStore.upsertEvent(event, mediaBlob),
     clearAllWithAudit: () => {
       state.sqliteStore.clearEvents();
       removeFileIfExists(state.paths.eventsPath);
@@ -244,6 +248,7 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
     },
     getAllEvents: () => state.sqliteStore.queryEvents({ order: "asc" }),
     queryEvents: (opts) => state.sqliteStore.queryEvents(opts),
+    getEventMedia: (eventId) => state.sqliteStore.getEventMedia(eventId),
     getCount: () => state.sqliteStore.getEventCount(),
     readRecentAudit: (maxLines = MAX_AUDIT_RETURN) => {
       const rawTail = readJsonLinesTail(state.paths.auditPath, maxLines);
