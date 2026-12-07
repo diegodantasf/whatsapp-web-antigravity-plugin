@@ -220,6 +220,13 @@
       "contextConeExempt": false
     },
     {
+      "path": "shared/plugin_state.ts",
+      "layer": "infra",
+      "responsibility": "Read-only Antigravity config.json and plugin.json disabled-state resolver",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "hooks/guard_fsm_invariants.ts",
       "layer": "fsm",
       "responsibility": "Formal invariant predicates for GUARD_FSM",
@@ -874,6 +881,13 @@
       "path": "tests/crypto_at_rest.test.ts",
       "layer": "test",
       "responsibility": "AES-256-GCM, X25519 sealed-box, Windows DPAPI, migration, and crypto-shredding tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/guard_disabled_plugin.test.ts",
+      "layer": "test",
+      "responsibility": "Disabled-plugin permission deferral and live sidecar_data isolation guard tests",
       "capabilities": [],
       "contextConeExempt": false
     }

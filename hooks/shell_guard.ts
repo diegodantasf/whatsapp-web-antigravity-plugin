@@ -25,9 +25,13 @@ interface ShellGuardOutcome {
   readonly precheckEvent:
     | "SHELL_CONFLICT_OR_SIDECAR_OR_BRIDGE_OR_BAILEYS"
     | "SHELL_ENCODED_PS"
+    | "SHELL_PLUGIN_DISABLED_DEFER"
     | "SHELL_PRECHECK_CLEAN";
   readonly postcheckEvent?:
-    "SHELL_STRICT_TEST_RUN" | "SHELL_PLUGIN_MUTATION" | "SHELL_CLEAN";
+    | "SHELL_STRICT_TEST_RUN"
+    | "SHELL_PLUGIN_MUTATION"
+    | "SHELL_PLUGIN_DISABLED_DEFER"
+    | "SHELL_CLEAN";
   readonly reason?: string;
   readonly target?: string;
 }
@@ -82,7 +86,10 @@ function denyShell(reason: string, target?: string): ShellGuardOutcome {
 
 function passPrecheck(
   postcheckEvent:
-    "SHELL_STRICT_TEST_RUN" | "SHELL_PLUGIN_MUTATION" | "SHELL_CLEAN",
+    | "SHELL_STRICT_TEST_RUN"
+    | "SHELL_PLUGIN_MUTATION"
+    | "SHELL_PLUGIN_DISABLED_DEFER"
+    | "SHELL_CLEAN",
   reason?: string,
   target?: string,
 ): ShellGuardOutcome {
@@ -241,6 +248,7 @@ export function evaluateRunCommand(
   paths: PluginPaths,
   overrideDataDir?: string,
   overrideCmdText: string | null = null,
+  pluginDisabled = false,
 ): ShellGuardOutcome {
   let cmd = overrideCmdText ?? "";
   if (overrideCmdText === null) {
@@ -273,6 +281,9 @@ export function evaluateRunCommand(
   const hardDeny = checkShellHardDenies(cmd, views, paths, overrideDataDir);
   if (hardDeny) return hardDeny;
   if (hasEncodedPowerShell(cmdCanon)) {
+    if (pluginDisabled) {
+      return { precheckEvent: "SHELL_PLUGIN_DISABLED_DEFER" };
+    }
     return {
       precheckEvent: "SHELL_ENCODED_PS",
       reason:
@@ -284,6 +295,9 @@ export function evaluateRunCommand(
     return passPrecheck("SHELL_STRICT_TEST_RUN");
   }
   if (touchesAndMutatesPlugin(cmd, views, cwdCheck.cwdInsidePlugin, paths)) {
+    if (pluginDisabled) {
+      return passPrecheck("SHELL_PLUGIN_DISABLED_DEFER");
+    }
     return passPrecheck(
       "SHELL_PLUGIN_MUTATION",
       "SECURITY GUARD: Explicit approval required for shell command modifying WhatsApp Web plugin files.",

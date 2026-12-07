@@ -25,6 +25,20 @@ export function getCanonicalSidecarDataRoot(): string {
   return join(homedir(), ".gemini", "antigravity", "sidecar_data", PLUGIN_NAME);
 }
 
+export function getAntigravityConfigPath(overrideDataDir?: string): string {
+  const explicitConfig = trimNonEmpty(process.env.WHATSAPP_WEB_CONFIG_PATH);
+  if (explicitConfig) {
+    return resolve(explicitConfig);
+  }
+  const isolatedDataDir =
+    trimNonEmpty(overrideDataDir) ??
+    trimNonEmpty(process.env.WHATSAPP_WEB_DATA_DIR);
+  if (isolatedDataDir) {
+    return join(resolve(isolatedDataDir), "config.json");
+  }
+  return join(homedir(), ".gemini", "config", "config.json");
+}
+
 export function getPluginRoot(): string {
   const envRoot = trimNonEmpty(process.env.PLUGIN_ROOT);
   return envRoot ? resolve(envRoot) : getCanonicalPluginRoot();

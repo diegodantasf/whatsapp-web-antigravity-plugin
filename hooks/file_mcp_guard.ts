@@ -3,6 +3,7 @@ import {
   collectBaseDirs,
   collectCandidatePaths,
   collectRawStrings,
+  pickArg,
   RECURSIVE_SEARCH_TOOLS,
   sanitizeDisplayText,
   WRITE_OR_MUTATE_FILE_TOOLS,
@@ -18,7 +19,10 @@ import {
 
 interface FileGuardOutcome {
   readonly event:
-    "FILE_SIDECAR_OR_NT_OR_BAD_URI" | "FILE_PLUGIN_MUTATION" | "FILE_CLEAN";
+    | "FILE_SIDECAR_OR_NT_OR_BAD_URI"
+    | "FILE_PLUGIN_MUTATION"
+    | "FILE_PLUGIN_DISABLED_DEFER"
+    | "FILE_CLEAN";
   readonly reason?: string;
   readonly target?: string;
 }
@@ -179,6 +183,7 @@ export function evaluateFileTool(
   args: Record<string, unknown>,
   payload: Record<string, unknown>,
   paths: PluginPaths,
+  pluginDisabled = false,
 ): FileGuardOutcome {
   const isMutating = WRITE_OR_MUTATE_FILE_TOOLS.has(lowerTool);
   const isRecursiveSearch = RECURSIVE_SEARCH_TOOLS.has(lowerTool);
@@ -207,6 +212,9 @@ export function evaluateFileTool(
     const patchHit = checkApplyPatchFallback(args, paths);
     if (patchHit?.event === "FILE_SIDECAR_OR_NT_OR_BAD_URI") return patchHit;
     if (patchHit && !pluginMutation) pluginMutation = patchHit;
+  }
+  if (pluginMutation && pluginDisabled) {
+    return { event: "FILE_PLUGIN_DISABLED_DEFER" };
   }
   return pluginMutation ?? { event: "FILE_CLEAN" };
 }
@@ -269,4 +277,27 @@ export function evaluateNonWhatsAppMcpCall(
     }
   }
   return { event: "NON_WA_MCP_CLEAN" };
+}
+
+export function evaluateMcpResourceCall(args: Record<string, unknown>): {
+  readonly event: "RESOURCE_WHATSAPP_OR_CONFLICT" | "RESOURCE_CLEAN";
+  readonly reason?: string;
+} {
+  const srvPick = pickArg(args, [
+    "ServerName",
+    "serverName",
+    "server_name",
+    "server",
+  ]);
+  const isWhatsApp = String(srvPick.value ?? "")
+    .toLowerCase()
+    .includes("whatsapp");
+  if (srvPick.conflict || isWhatsApp) {
+    return {
+      event: "RESOURCE_WHATSAPP_OR_CONFLICT",
+      reason:
+        "BLOCKED: Direct MCP resource inspection is disabled for whatsapp-web.",
+    };
+  }
+  return { event: "RESOURCE_CLEAN" };
 }

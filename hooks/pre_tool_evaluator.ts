@@ -1,6 +1,7 @@
 import { appendAudit } from "../shared/audit_store.ts";
 import { isPlainObject, ownProp } from "../shared/json.ts";
 import { getPaths } from "../shared/paths.ts";
+import { isPluginDisabled } from "../shared/plugin_state.ts";
 import {
   assertNever,
   type AuditRecordInput,
@@ -17,6 +18,7 @@ import {
 } from "./arg_extract.ts";
 import {
   evaluateFileTool,
+  evaluateMcpResourceCall,
   evaluateNonWhatsAppMcpCall,
 } from "./file_mcp_guard.ts";
 import {
@@ -35,12 +37,19 @@ import {
 type AllowedSendVerdict = Extract<SendMessageVerdict, { allowed: true }>;
 type AuditPayload = Omit<AuditRecordInput, "source" | "decision">;
 
+export interface PreToolEvalOptions {
+  pluginDisabled?: boolean;
+  configPath?: string;
+  pluginRoot?: string;
+}
+
 interface GuardEvalContext {
   state: GuardState;
   reason?: string;
   audit?: AuditPayload;
   sendVerdict?: AllowedSendVerdict;
   overrideDataDir?: string;
+  pluginDisabled: boolean;
 }
 
 function recordAudit(ctx: GuardEvalContext, decision: string): void {
@@ -81,15 +90,17 @@ function advance(ctx: GuardEvalContext, event: GuardEvent): void {
   }
 }
 
-function failWithAudit(
+function applyOutcome(
   ctx: GuardEvalContext,
-  event: GuardEvent,
   action: string,
-  reason: string,
+  event: GuardEvent,
+  reason?: string,
   target?: string,
 ): void {
-  ctx.reason = reason;
-  ctx.audit = target ? { action, reason, target } : { action, reason };
+  if (reason) {
+    ctx.reason = reason;
+    ctx.audit = target ? { action, reason, target } : { action, reason };
+  }
   advance(ctx, event);
 }
 
@@ -167,52 +178,30 @@ function runShellEvaluation(
     paths,
     ctx.overrideDataDir,
     overrideCmdText,
+    ctx.pluginDisabled,
   );
+  if (outcome.precheckEvent === "SHELL_PLUGIN_DISABLED_DEFER") {
+    advance(ctx, outcome.precheckEvent);
+    return;
+  }
   if (outcome.precheckEvent !== "SHELL_PRECHECK_CLEAN") {
-    failWithAudit(
+    applyOutcome(
       ctx,
-      outcome.precheckEvent,
       "run_command",
+      outcome.precheckEvent,
       outcome.reason ?? "BLOCKED: Shell command denied.",
       outcome.target,
     );
     return;
   }
   advance(ctx, "SHELL_PRECHECK_CLEAN");
-  if (outcome.reason) {
-    failWithAudit(
-      ctx,
-      outcome.postcheckEvent ?? "SHELL_CLEAN",
-      "run_command",
-      outcome.reason,
-      outcome.target,
-    );
-    return;
-  }
-  advance(ctx, outcome.postcheckEvent ?? "SHELL_CLEAN");
-}
-
-function evaluateResourceTool(
-  ctx: GuardEvalContext,
-  args: Record<string, unknown>,
-): void {
-  advance(ctx, "RESOURCE_MATCHED");
-  const srvPick = pickArg(args, [
-    "ServerName",
-    "serverName",
-    "server_name",
-    "server",
-  ]);
-  const isWhatsApp = String(srvPick.value ?? "")
-    .toLowerCase()
-    .includes("whatsapp");
-  if (srvPick.conflict || isWhatsApp) {
-    ctx.reason =
-      "BLOCKED: Direct MCP resource inspection is disabled for whatsapp-web.";
-    advance(ctx, "RESOURCE_WHATSAPP_OR_CONFLICT");
-    return;
-  }
-  advance(ctx, "RESOURCE_CLEAN");
+  applyOutcome(
+    ctx,
+    "run_command",
+    outcome.postcheckEvent ?? "SHELL_CLEAN",
+    outcome.reason,
+    outcome.target,
+  );
 }
 
 function evaluateTaskInputTool(
@@ -230,10 +219,10 @@ function evaluateTaskInputTool(
   ]);
   if (inputPick.conflict) {
     advance(ctx, "SHELL_TOOL_MATCHED");
-    failWithAudit(
+    applyOutcome(
       ctx,
-      "SHELL_CONFLICT_OR_SIDECAR_OR_BRIDGE_OR_BAILEYS",
       lowerTool,
+      "SHELL_CONFLICT_OR_SIDECAR_OR_BRIDGE_OR_BAILEYS",
       "BLOCKED: Conflicting task input arguments (fail-closed).",
     );
     return;
@@ -265,15 +254,14 @@ function dispatchClassifiedTool(
       paths,
       ctx.overrideDataDir,
     );
-    if (res.reason) {
-      failWithAudit(ctx, res.event, lowerTool, res.reason, res.target);
-      return;
-    }
-    advance(ctx, res.event);
+    applyOutcome(ctx, lowerTool, res.event, res.reason, res.target);
     return;
   }
   if (lowerTool === "list_resources" || lowerTool === "read_resource") {
-    evaluateResourceTool(ctx, args);
+    advance(ctx, "RESOURCE_MATCHED");
+    const res = evaluateMcpResourceCall(args);
+    ctx.reason = res.reason;
+    advance(ctx, res.event);
     return;
   }
   if (
@@ -281,12 +269,14 @@ function dispatchClassifiedTool(
     WRITE_OR_MUTATE_FILE_TOOLS.has(lowerTool)
   ) {
     advance(ctx, "FILE_TOOL_MATCHED");
-    const res = evaluateFileTool(lowerTool, args, payload, paths);
-    if (res.reason) {
-      failWithAudit(ctx, res.event, lowerTool, res.reason, res.target);
-      return;
-    }
-    advance(ctx, res.event);
+    const res = evaluateFileTool(
+      lowerTool,
+      args,
+      payload,
+      paths,
+      ctx.pluginDisabled,
+    );
+    applyOutcome(ctx, lowerTool, res.event, res.reason, res.target);
     return;
   }
   if (lowerTool === "run_command") {
@@ -303,8 +293,20 @@ function dispatchClassifiedTool(
 export function evaluatePreToolUse(
   payload: unknown,
   overrideDataDir?: string,
+  options: PreToolEvalOptions = {},
 ): GuardDecision {
-  const ctx: GuardEvalContext = { state: GUARD_FSM.initial, overrideDataDir };
+  const pluginDisabled =
+    options.pluginDisabled ??
+    isPluginDisabled({
+      overrideDataDir,
+      configPath: options.configPath,
+      pluginRoot: options.pluginRoot,
+    });
+  const ctx: GuardEvalContext = {
+    state: GUARD_FSM.initial,
+    overrideDataDir,
+    pluginDisabled,
+  };
   if (!isPlainObject(payload)) {
     ctx.reason = "PreToolUse guard received malformed payload (fail-closed).";
     advance(ctx, "PAYLOAD_INVALID");
