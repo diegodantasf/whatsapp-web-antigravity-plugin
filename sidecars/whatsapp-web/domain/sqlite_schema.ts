@@ -10,16 +10,8 @@ import type {
   DiscoveredContact,
   MessageDirection,
 } from "../../../shared/types.ts";
+import type { SqliteEventQuery } from "../contracts/engine_types.ts";
 import { buildFtsMatchQuery } from "./search_query.ts";
-
-export interface SqliteEventQuery {
-  readonly allowedJids?: ReadonlySet<string> | null;
-  readonly sinceMs?: number;
-  readonly direction?: MessageDirection;
-  readonly query?: string;
-  readonly limit?: number;
-  readonly order?: "asc" | "desc";
-}
 
 export type SqlParamValue = string | number | null;
 

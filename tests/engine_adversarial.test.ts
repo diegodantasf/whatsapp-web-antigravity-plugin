@@ -183,9 +183,10 @@ describe("Sidecar Engine & MCP — Round 1 & Round 2 Adversarial Regressions", (
         ),
       );
       assert.equal(fresh2.ingested, true);
-      const encEventsBefore = readFileSync(engine.paths.eventsPath, "utf-8");
-      assert.match(encEventsBefore, /"alg":"aes-256-gcm"/);
-      assert.doesNotMatch(encEventsBefore, /Purge me on revoke/);
+      const encDbBefore = readFileSync(engine.paths.dbPath);
+      assert.equal(encDbBefore.subarray(0, 4).toString("ascii"), "WASQ");
+      assert.doesNotMatch(encDbBefore.toString("latin1"), /Purge me on revoke/);
+      assert.equal(engine.getStatusSummary().bufferedEventsCount, 1);
       await engine.upsertContact({
         phone: "+5511999991111",
         label: "Alice",
@@ -193,7 +194,7 @@ describe("Sidecar Engine & MCP — Round 1 & Round 2 Adversarial Regressions", (
         allowSend: true,
         resolveCanonical: false,
       });
-      assert.equal(readFileSync(engine.paths.eventsPath, "utf-8").trim(), "");
+      assert.equal(engine.getStatusSummary().bufferedEventsCount, 0);
 
       await verifyBridgeAndMcpHardening(engine, port, token, dataDir);
 
@@ -317,7 +318,7 @@ describe("Sidecar Engine & MCP — Round 1 & Round 2 Adversarial Regressions", (
 
       await engine.logout();
       assert.equal(engine.shouldIgnoreJid("100000000001@lid"), true);
-      assert.equal(readFileSync(engine.paths.eventsPath, "utf-8").trim(), "");
+      assert.equal(engine.getStatusSummary().bufferedEventsCount, 0);
       const rawAllow = parseJsonObjectOrThrow(
         readFileSync(engine.paths.allowlistPath, "utf-8"),
       );

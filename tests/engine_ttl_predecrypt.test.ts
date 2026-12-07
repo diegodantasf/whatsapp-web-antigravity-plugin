@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { saveAllowlist } from "../shared/allowlist_write.ts";
@@ -130,11 +130,11 @@ describe("Sidecar Engine — 14-Day TTL, Disk Compaction & Pre-Decryption Filter
         assert.equal(pullMid.events[0].id, "sent_ttl_1");
       }
 
-      const eventsDiskMid = readFileSync(engine.paths.eventsPath, "utf-8");
-      assert.doesNotMatch(eventsDiskMid, /Fresh 1-day-old message/);
-      assert.doesNotMatch(eventsDiskMid, /Fresh outgoing message/);
-      assert.equal(eventsDiskMid.trim().split("\n").length, 1);
-      assert.match(eventsDiskMid, /"alg":"aes-256-gcm"/);
+      const dbMid = readFileSync(engine.paths.dbPath);
+      assert.equal(dbMid.subarray(0, 4).toString("ascii"), "WASQ");
+      assert.doesNotMatch(dbMid.toString("latin1"), /Fresh 1-day-old message/);
+      assert.doesNotMatch(dbMid.toString("latin1"), /Fresh outgoing message/);
+      assert.equal(engine.getStatusSummary().bufferedEventsCount, 1);
 
       const auditDiskMid = readFileSync(engine.paths.auditPath, "utf-8");
       assert.doesNotMatch(auditDiskMid, /Ancient preview to purge/);
@@ -145,7 +145,7 @@ describe("Sidecar Engine — 14-Day TTL, Disk Compaction & Pre-Decryption Filter
       if (pullAfter.ok) {
         assert.equal(pullAfter.count, 0);
       }
-      assert.equal(readFileSync(engine.paths.eventsPath, "utf-8").trim(), "");
+      assert.equal(engine.getStatusSummary().bufferedEventsCount, 0);
     } finally {
       await engine.close();
       cleanupTempDir(dataDir);
@@ -273,10 +273,14 @@ describe("Sidecar Engine — 14-Day TTL, Disk Compaction & Pre-Decryption Filter
         nowFn: () => nowMs,
       });
       try {
-        const diskAfterBoot = readFileSync(engine.paths.eventsPath, "utf-8");
-        assert.doesNotMatch(diskAfterBoot, /EXPIRED_HEAD_LINE_/);
-        const remainingLines = diskAfterBoot.trim().split("\n");
-        assert.equal(remainingLines.length, 1000);
+        const dbAfterBoot = readFileSync(engine.paths.dbPath);
+        assert.equal(dbAfterBoot.subarray(0, 4).toString("ascii"), "WASQ");
+        assert.doesNotMatch(
+          dbAfterBoot.toString("latin1"),
+          /EXPIRED_HEAD_LINE_/,
+        );
+        assert.equal(existsSync(engine.paths.eventsPath), false);
+        assert.equal(engine.getStatusSummary().bufferedEventsCount, 1000);
       } finally {
         await engine.close();
       }

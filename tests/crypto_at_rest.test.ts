@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { saveAllowlist } from "../shared/allowlist_write.ts";
@@ -47,7 +47,7 @@ function seedAliceAllowlist(dataDir: string, allowSend: boolean): void {
 
 async function seedEncryptedSession(
   dataDir: string,
-): Promise<{ oldEventCiphertext: string; oldStoreKeyText: string }> {
+): Promise<{ oldDbCiphertext: Buffer; oldStoreKeyText: string }> {
   const engine = createSidecarEngine({
     dataDir,
     disableAutoReconnect: true,
@@ -94,16 +94,18 @@ async function seedEncryptedSession(
     );
     await engine.close();
 
-    const oldEventCiphertext = readFileSync(engine.paths.eventsPath, "utf-8");
-    const discDisk = readFileSync(engine.paths.discoveredContactsPath, "utf-8");
+    const oldDbCiphertext = readFileSync(engine.paths.dbPath);
+    const dbLatin1 = oldDbCiphertext.toString("latin1");
     const auditDisk = readFileSync(engine.paths.auditPath, "utf-8");
-    assert.doesNotMatch(oldEventCiphertext, /Top secret payload 42/);
-    assert.match(oldEventCiphertext, /"alg":"aes-256-gcm"/);
-    assert.doesNotMatch(discDisk, /Secret Stranger/);
-    assert.match(discDisk, /"alg":\s*"aes-256-gcm"/);
+    assert.equal(oldDbCiphertext.subarray(0, 4).toString("ascii"), "WASQ");
+    assert.equal(dbLatin1.includes("SQLite format 3"), false);
+    assert.doesNotMatch(dbLatin1, /Top secret payload 42/);
+    assert.doesNotMatch(dbLatin1, /Secret Stranger/);
+    assert.equal(existsSync(engine.paths.eventsPath), false);
+    assert.equal(existsSync(engine.paths.discoveredContactsPath), false);
     assert.doesNotMatch(auditDisk, /Sensitive audit marker/);
     assert.match(auditDisk, /"alg":"x25519-aes-256-gcm"/);
-    return { oldEventCiphertext, oldStoreKeyText };
+    return { oldDbCiphertext, oldStoreKeyText };
   } finally {
     await engine.close();
   }
@@ -111,7 +113,7 @@ async function seedEncryptedSession(
 
 async function verifyReopenAndLogoutShred(
   dataDir: string,
-  oldEventCiphertext: string,
+  oldDbCiphertext: Buffer,
   oldStoreKeyText: string,
 ): Promise<void> {
   const engine = createSidecarEngine({
@@ -141,10 +143,21 @@ async function verifyReopenAndLogoutShred(
       readFileSync(engine.paths.storeKeyPath, "utf-8"),
       oldStoreKeyText,
     );
-    writeFileSync(engine.paths.eventsPath, oldEventCiphertext, "utf-8");
-    const afterShred = engine.pullEvents({ contact: "Alice" });
-    assert.equal(afterShred.ok, true);
-    if (afterShred.ok) assert.equal(afterShred.count, 0);
+    await engine.close();
+
+    writeFileSync(engine.paths.dbPath, oldDbCiphertext);
+    const afterShredEngine = createSidecarEngine({
+      dataDir,
+      disableAutoReconnect: true,
+      nowFn: () => NOW_MS,
+    });
+    try {
+      const afterShred = afterShredEngine.pullEvents({ contact: "Alice" });
+      assert.equal(afterShred.ok, true);
+      if (afterShred.ok) assert.equal(afterShred.count, 0);
+    } finally {
+      await afterShredEngine.close();
+    }
   } finally {
     await engine.close();
   }
@@ -248,11 +261,11 @@ describe("Encryption at Rest — AES-256-GCM, X25519 Sealed Boxes & Windows DPAP
   it("uses real Windows DPAPI protection, leaves zero plaintext on disk, reopens across restarts, and crypto-shreds on logout", async () => {
     await withTempDataDirAsync(async (dataDir) => {
       seedAliceAllowlist(dataDir, true);
-      const { oldEventCiphertext, oldStoreKeyText } =
+      const { oldDbCiphertext, oldStoreKeyText } =
         await seedEncryptedSession(dataDir);
       await verifyReopenAndLogoutShred(
         dataDir,
-        oldEventCiphertext,
+        oldDbCiphertext,
         oldStoreKeyText,
       );
     });
@@ -274,14 +287,15 @@ describe("Encryption at Rest — AES-256-GCM, X25519 Sealed Boxes & Windows DPAP
           assert.equal(pulled.count, 1);
           assert.equal(pulled.events[0].text, "Legacy plaintext msg");
         }
-        assert.doesNotMatch(
-          readFileSync(engine.paths.eventsPath, "utf-8"),
-          /Legacy plaintext msg/,
-        );
-        assert.doesNotMatch(
-          readFileSync(engine.paths.discoveredContactsPath, "utf-8"),
-          /Legacy Friend/,
-        );
+        const dbDisk = readFileSync(engine.paths.dbPath);
+        assert.equal(dbDisk.subarray(0, 4).toString("ascii"), "WASQ");
+        assert.doesNotMatch(dbDisk.toString("latin1"), /Legacy plaintext msg/);
+        assert.doesNotMatch(dbDisk.toString("latin1"), /Legacy Friend/);
+        assert.equal(existsSync(engine.paths.eventsPath), false);
+        assert.equal(existsSync(engine.paths.discoveredContactsPath), false);
+        const ui = engine.getUiState();
+        assert.equal(ui.discoveredContacts.length, 1);
+        assert.equal(ui.discoveredContacts[0].name, "Legacy Friend");
         assert.doesNotMatch(
           readFileSync(engine.paths.auditPath, "utf-8"),
           /Legacy plaintext audit/,

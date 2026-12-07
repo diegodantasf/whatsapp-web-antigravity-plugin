@@ -20,6 +20,7 @@ import { createBridgeServer } from "../infra/bridge_server.ts";
 import { createAtRestKeyStore } from "../infra/dpapi_key_store.ts";
 import { createDiscoveredStore } from "../infra/discovered_store.ts";
 import { createEventStore } from "../infra/event_store.ts";
+import { createEncryptedSqliteStore } from "../infra/sqlite_store.ts";
 import {
   createContactManager,
   type ContactManager,
@@ -51,6 +52,7 @@ type IngestFn = (
 ) => Promise<IngestMessageResult>;
 
 interface EngineStores {
+  sqliteStore: ReturnType<typeof createEncryptedSqliteStore>;
   lidRegistry: ReturnType<typeof createLidRegistry>;
   eventStore: ReturnType<typeof createEventStore>;
   discoveredStore: ReturnType<typeof createDiscoveredStore>;
@@ -107,6 +109,10 @@ function wireStoresAndSession(
     auditPubKeyPath: paths.auditPubKeyPath,
     protector: options.dpapiProtector,
   });
+  const sqliteStore = createEncryptedSqliteStore({
+    dbPath: paths.dbPath,
+    cipher,
+  });
 
   const lidRegistry = createLidRegistry({
     overrideDataDir,
@@ -125,6 +131,7 @@ function wireStoresAndSession(
 
   const eventStore = createEventStore({
     paths,
+    sqliteStore,
     overrideDataDir,
     eventTtlMs: options.eventTtlMs,
     nowFn,
@@ -137,6 +144,7 @@ function wireStoresAndSession(
     eventTtlMs: eventStore.eventTtlMs,
     nowFn,
     cipher,
+    sqliteStore,
     getMappedPn: lidRegistry.getMappedPn,
     getMappedLid: lidRegistry.getMappedLid,
     onObserveLidMapping: (pn, lid) =>
@@ -144,13 +152,16 @@ function wireStoresAndSession(
   });
   discoveredRef = discoveredStore;
 
-  const base = { lidRegistry, eventStore, discoveredStore };
+  const base = { sqliteStore, lidRegistry, eventStore, discoveredStore };
   const session = wireSession(
     paths,
     options,
     base,
     () => ingestRef,
-    cipher.rotateKeys,
+    () => {
+      cipher.rotateKeys();
+      sqliteStore.resetEncryptedDb();
+    },
   );
   sessionRef = session;
   return { ...base, session, setIngestFn: (fn) => void (ingestRef = fn) };
@@ -301,6 +312,7 @@ export function createSidecarEngine(
     if (pruneTimer) clearInterval(pruneTimer);
     pruneTimer = null;
     discoveredStore.close();
+    stores.sqliteStore.close();
     session.disconnect();
     await bridge.close();
   };

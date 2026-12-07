@@ -1,5 +1,8 @@
 import { readTextFileOrNull } from "../../../shared/fs_read.ts";
-import { atomicWriteText } from "../../../shared/fs_write.ts";
+import {
+  atomicWriteText,
+  removeFileIfExists,
+} from "../../../shared/fs_write.ts";
 import {
   isGroupOrSpecialJid,
   isLidJid,
@@ -20,6 +23,7 @@ import type {
   CanonicalLidJid,
   DiscoveredContact,
 } from "../../../shared/types.ts";
+import type { EncryptedSqliteStore } from "../contracts/engine_types.ts";
 import type { AtRestCipher } from "./dpapi_key_store.ts";
 
 const MAX_DISCOVERED_CONTACTS = 500;
@@ -38,6 +42,7 @@ export interface DiscoveredStoreDeps {
   eventTtlMs: number;
   nowFn: () => number;
   cipher?: AtRestCipher;
+  sqliteStore?: EncryptedSqliteStore;
   getMappedPn: (lid: CanonicalLidJid) => CanonicalIndividualJid | undefined;
   getMappedLid: (pn: CanonicalIndividualJid) => CanonicalLidJid | undefined;
   onObserveLidMapping: (
@@ -78,6 +83,10 @@ function flushImpl(state: DiscoveredStoreState): boolean {
     const list = Array.from(state.contacts.values())
       .sort((a, b) => (b.lastSeenAt || "").localeCompare(a.lastSeenAt || ""))
       .slice(0, MAX_DISCOVERED_CONTACTS);
+    if (state.deps.sqliteStore) {
+      state.deps.sqliteStore.replaceDiscovered(list);
+      return true;
+    }
     const payload = state.deps.cipher
       ? state.deps.cipher.encryptDiscovered(list)
       : list;
@@ -140,6 +149,17 @@ function parseDiscoveredEntry(
 }
 
 function loadFromDiskImpl(state: DiscoveredStoreState): void {
+  const nowMs = state.deps.nowFn();
+  if (state.deps.sqliteStore) {
+    const stored = state.deps.sqliteStore.listDiscovered();
+    let droppedFromDb = 0;
+    for (const item of stored) {
+      const clean = parseDiscoveredEntry(item, nowMs, state.deps.eventTtlMs);
+      if (clean) state.contacts.set(clean.jid, clean);
+      else droppedFromDb += 1;
+    }
+    if (droppedFromDb > 0) flushImpl(state);
+  }
   const raw = readTextFileOrNull(state.deps.filePath);
   if (raw === null) {
     return;
@@ -159,7 +179,6 @@ function loadFromDiskImpl(state: DiscoveredStoreState): void {
   if (!Array.isArray(rawList)) {
     return;
   }
-  const nowMs = state.deps.nowFn();
   let dropped = 0;
   for (const item of rawList) {
     const clean = parseDiscoveredEntry(item, nowMs, state.deps.eventTtlMs);
@@ -168,6 +187,11 @@ function loadFromDiskImpl(state: DiscoveredStoreState): void {
     } else {
       dropped += 1;
     }
+  }
+  if (state.deps.sqliteStore) {
+    flushImpl(state);
+    removeFileIfExists(state.deps.filePath);
+    return;
   }
   if (dropped > 0 || migratedPlaintext) {
     flushImpl(state);

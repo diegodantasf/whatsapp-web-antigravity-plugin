@@ -4,6 +4,7 @@ import type {
   CapturedEvent,
   ContactEntry,
   DiscoveredContact,
+  MessageDirection,
   POLICY_MODE,
   PluginPaths,
   PublicConnectionStatus,
@@ -123,6 +124,41 @@ export interface DpapiProtector {
   readonly scheme: string;
   protect(plain: Buffer): Buffer;
   unprotect(cipher: Buffer): Buffer;
+}
+
+export interface SqliteEventQuery {
+  readonly allowedJids?: ReadonlySet<string> | null;
+  readonly sinceMs?: number;
+  readonly direction?: MessageDirection;
+  readonly query?: string;
+  readonly limit?: number;
+  readonly order?: "asc" | "desc";
+}
+
+export interface PruneSqliteEventsOptions {
+  readonly nowMs: number;
+  readonly eventTtlMs: number;
+  readonly allowedJids?: ReadonlySet<string> | null;
+  readonly maxEvents?: number;
+}
+
+export interface EncryptedSqliteStore {
+  upsertEvent(event: CapturedEvent): void;
+  upsertEventsBatch(events: readonly CapturedEvent[]): void;
+  hasEventId(id: string): boolean;
+  hasEventsForContact(jid: string): boolean;
+  getEventCount(): number;
+  queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
+  pruneEvents(opts: PruneSqliteEventsOptions): number;
+  purgeContactEvents(jid: string): number;
+  clearEvents(): void;
+  replaceDiscovered(contacts: readonly DiscoveredContact[]): void;
+  listDiscovered(): DiscoveredContact[];
+  pruneDiscovered(nowMs: number, eventTtlMs: number): number;
+  clearDiscovered(): void;
+  persist(): boolean;
+  resetEncryptedDb(): boolean;
+  close(): void;
 }
 
 export interface SidecarEngineOptions {

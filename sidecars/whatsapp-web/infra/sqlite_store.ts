@@ -8,6 +8,11 @@ import type {
   CapturedEvent,
   DiscoveredContact,
 } from "../../../shared/types.ts";
+import type {
+  EncryptedSqliteStore,
+  PruneSqliteEventsOptions,
+  SqliteEventQuery,
+} from "../contracts/engine_types.ts";
 import {
   bindEventParams,
   buildEventQuerySql,
@@ -16,7 +21,6 @@ import {
   SQLITE_SCHEMA_SQL,
   UPSERT_DISCOVERED_SQL,
   UPSERT_EVENT_SQL,
-  type SqliteEventQuery,
 } from "../domain/sqlite_schema.ts";
 import type { AtRestCipher } from "./dpapi_key_store.ts";
 
@@ -24,32 +28,6 @@ export interface EncryptedSqliteStoreOptions {
   readonly dbPath: string;
   readonly cipher?: AtRestCipher;
   readonly maxEvents?: number;
-}
-
-export interface PruneSqliteEventsOptions {
-  readonly nowMs: number;
-  readonly eventTtlMs: number;
-  readonly allowedJids?: ReadonlySet<string> | null;
-  readonly maxEvents?: number;
-}
-
-export interface EncryptedSqliteStore {
-  upsertEvent(event: CapturedEvent): void;
-  upsertEventsBatch(events: readonly CapturedEvent[]): void;
-  hasEventId(id: string): boolean;
-  hasEventsForContact(jid: string): boolean;
-  getEventCount(): number;
-  queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
-  pruneEvents(opts: PruneSqliteEventsOptions): number;
-  purgeContactEvents(jid: string): number;
-  clearEvents(): void;
-  replaceDiscovered(contacts: readonly DiscoveredContact[]): void;
-  listDiscovered(): DiscoveredContact[];
-  pruneDiscovered(nowMs: number, eventTtlMs: number): number;
-  clearDiscovered(): void;
-  persist(): boolean;
-  resetEncryptedDb(): boolean;
-  close(): void;
 }
 
 const DEFAULT_MAX_EVENTS = 1000;

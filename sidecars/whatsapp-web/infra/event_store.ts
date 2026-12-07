@@ -6,8 +6,7 @@ import {
   readJsonLinesTail,
 } from "../../../shared/fs_read.ts";
 import {
-  appendLineStrict,
-  atomicWriteText,
+  removeFileIfExists,
   rewriteJsonLinesAtomic,
 } from "../../../shared/fs_write.ts";
 import { isIndividualJid, normalizeJid } from "../../../shared/jid.ts";
@@ -17,16 +16,21 @@ import {
   type CapturedEvent,
   type PluginPaths,
 } from "../../../shared/types.ts";
-import type { PruneExpiredEventsOptions } from "../contracts/engine_types.ts";
+import type {
+  EncryptedSqliteStore,
+  PruneExpiredEventsOptions,
+  SqliteEventQuery,
+} from "../contracts/engine_types.ts";
 import { filterValidEvents, isFreshAuditEntry } from "../domain/event_codec.ts";
 import type { AtRestCipher, UnwrapOutcome } from "./dpapi_key_store.ts";
 
-const MAX_IN_MEMORY_EVENTS = 1000;
+const MAX_STORED_EVENTS = 1000;
 const MAX_AUDIT_RETURN = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface EventStoreDeps {
   paths: PluginPaths;
+  sqliteStore: EncryptedSqliteStore;
   overrideDataDir?: string;
   eventTtlMs?: number;
   nowFn: () => number;
@@ -52,6 +56,7 @@ export interface EventStore {
   clearAllWithAudit(): { ok: true };
   clearAllBestEffort(): boolean;
   getAllEvents(): readonly CapturedEvent[];
+  queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
   getCount(): number;
   readRecentAudit(maxLines?: number): unknown[];
   recordAudit(entry: AuditRecordInput): boolean;
@@ -59,14 +64,13 @@ export interface EventStore {
 
 interface EventStoreState {
   readonly paths: PluginPaths;
+  readonly sqliteStore: EncryptedSqliteStore;
   readonly overrideDataDir: string | undefined;
   readonly eventTtlMs: number;
   readonly eventTtlDays: number;
   readonly nowFn: () => number;
   readonly cipher: AtRestCipher | undefined;
   readonly onPruneDiscovered: ((nowMs: number) => void) | undefined;
-  events: CapturedEvent[];
-  readonly eventIds: Set<string>;
 }
 
 function getCurrentPullAllowedPnSet(
@@ -93,13 +97,6 @@ function rewriteJsonLinesBestEffort(
   } catch {
     return false;
   }
-}
-
-function encodeEventsForDisk(
-  cipher: AtRestCipher | undefined,
-  events: readonly CapturedEvent[],
-): readonly unknown[] {
-  return cipher ? events.map((ev) => cipher.encryptEvent(ev)) : events;
 }
 
 function decodeWith(
@@ -139,31 +136,34 @@ function pruneExpiredAudit(state: EventStoreState, nowMs: number): number {
   return Math.max(0, removed);
 }
 
-function replaceMemoryEvents(
+function migrateLegacyEventsJsonl(
   state: EventStoreState,
-  nextEvents: CapturedEvent[],
-): void {
-  state.events = nextEvents;
-  state.eventIds.clear();
-  for (const ev of nextEvents) state.eventIds.add(ev.id);
-}
-
-function readDiskEventsDecoded(state: EventStoreState): {
-  totalLines: number;
-  items: unknown[];
-  migratedPlaintext: boolean;
-} {
+  nowMs: number,
+  pullAllowedPns: ReadonlySet<string> | null,
+): number {
+  if (!pathExists(state.paths.eventsPath)) return 0;
   const disk = readAllJsonLines(state.paths.eventsPath);
   const { cipher } = state;
   const decoded = decodeWith(
     disk.items,
     cipher ? (raw) => cipher.decryptEventOrLegacy(raw) : null,
   );
-  return {
-    totalLines: disk.totalLines,
-    items: decoded.items,
-    migratedPlaintext: decoded.migratedPlaintext,
-  };
+  const kept = filterValidEvents(
+    decoded.items,
+    nowMs,
+    state.eventTtlMs,
+    pullAllowedPns,
+    null,
+  );
+  const trimmed =
+    kept.length > MAX_STORED_EVENTS ? kept.slice(-MAX_STORED_EVENTS) : kept;
+  if (trimmed.length > 0) {
+    state.sqliteStore.upsertEventsBatch(trimmed);
+  } else if (!pathExists(state.paths.dbPath)) {
+    state.sqliteStore.persist();
+  }
+  removeFileIfExists(state.paths.eventsPath);
+  return Math.max(0, disk.totalLines - trimmed.length);
 }
 
 function syncDiskAndMemoryImpl(
@@ -175,107 +175,22 @@ function syncDiskAndMemoryImpl(
     ? getCurrentPullAllowedPnSet(state.overrideDataDir)
     : null;
 
-  let sourceItems: readonly unknown[] = state.events;
-  let totalDiskLines = state.events.length;
-  let migratedPlaintext = false;
-  if (opts.checkDisk && pathExists(state.paths.eventsPath)) {
-    const disk = readDiskEventsDecoded(state);
-    totalDiskLines = disk.totalLines;
-    sourceItems = disk.items;
-    migratedPlaintext = disk.migratedPlaintext;
+  let removed = 0;
+  if (opts.checkDisk) {
+    removed += migrateLegacyEventsJsonl(state, nowMs, pullAllowedPns);
   }
-
-  const kept = filterValidEvents(
-    sourceItems,
+  removed += state.sqliteStore.pruneEvents({
     nowMs,
-    state.eventTtlMs,
-    pullAllowedPns,
-    null,
-  );
-  const trimmed =
-    kept.length > MAX_IN_MEMORY_EVENTS
-      ? kept.slice(-MAX_IN_MEMORY_EVENTS)
-      : kept;
-  const removed = totalDiskLines - trimmed.length;
-  const mustRewriteDisk =
-    removed > 0 ||
-    migratedPlaintext ||
-    trimmed.length !== state.events.length ||
-    kept.length > MAX_IN_MEMORY_EVENTS;
-
-  replaceMemoryEvents(state, trimmed);
-  if (
-    mustRewriteDisk &&
-    (pathExists(state.paths.eventsPath) || state.events.length > 0)
-  ) {
-    rewriteJsonLinesBestEffort(
-      state.paths.eventsPath,
-      encodeEventsForDisk(state.cipher, state.events),
-    );
+    eventTtlMs: state.eventTtlMs,
+    allowedJids: pullAllowedPns,
+    maxEvents: MAX_STORED_EVENTS,
+  });
+  if (!pathExists(state.paths.dbPath)) {
+    state.sqliteStore.persist();
   }
   if (state.onPruneDiscovered) state.onPruneDiscovered(nowMs);
   if (opts.pruneAudit) pruneExpiredAudit(state, nowMs);
-  return Math.max(0, removed);
-}
-
-function purgeContactImpl(state: EventStoreState, jid: string): number {
-  const normJid = normalizeJid(jid);
-  if (!normJid) return 0;
-  const before = state.events.length;
-  const hasDisk = pathExists(state.paths.eventsPath);
-  const disk = hasDisk
-    ? readDiskEventsDecoded(state)
-    : {
-        totalLines: state.events.length,
-        items: state.events as readonly unknown[],
-        migratedPlaintext: false,
-      };
-  const kept = filterValidEvents(
-    disk.items,
-    state.nowFn(),
-    state.eventTtlMs,
-    null,
-    normJid,
-  );
-  const trimmed = kept.slice(-MAX_IN_MEMORY_EVENTS);
-  replaceMemoryEvents(state, trimmed);
-  if (
-    hasDisk &&
-    (trimmed.length !== disk.totalLines || disk.migratedPlaintext)
-  ) {
-    rewriteJsonLinesBestEffort(
-      state.paths.eventsPath,
-      encodeEventsForDisk(state.cipher, state.events),
-    );
-  }
-  return Math.max(0, before - state.events.length);
-}
-
-function appendEventImpl(state: EventStoreState, event: CapturedEvent): void {
-  state.eventIds.add(event.id);
-  state.events.push(event);
-  if (state.events.length > MAX_IN_MEMORY_EVENTS) {
-    const dropped = state.events.shift();
-    if (dropped) state.eventIds.delete(dropped.id);
-    rewriteJsonLinesAtomic(
-      state.paths.eventsPath,
-      encodeEventsForDisk(state.cipher, state.events),
-    );
-    return;
-  }
-  const diskRecord = state.cipher ? state.cipher.encryptEvent(event) : event;
-  appendLineStrict(state.paths.eventsPath, `${JSON.stringify(diskRecord)}\n`);
-}
-
-function clearAllBestEffortImpl(state: EventStoreState): boolean {
-  state.events = [];
-  state.eventIds.clear();
-  try {
-    atomicWriteText(state.paths.eventsPath, "");
-    return true;
-  } catch {
-    return false;
-  }
+  return removed;
 }
 
 export function createEventStore(deps: EventStoreDeps): EventStore {
@@ -289,14 +204,13 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
 
   const state: EventStoreState = {
     paths: deps.paths,
+    sqliteStore: deps.sqliteStore,
     overrideDataDir: deps.overrideDataDir,
     eventTtlMs,
     eventTtlDays,
     nowFn: deps.nowFn,
     cipher: deps.cipher,
     onPruneDiscovered: deps.onPruneDiscovered,
-    events: [],
-    eventIds: new Set<string>(),
   };
 
   return {
@@ -309,26 +223,28 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
         pruneAudit: opts.pruneAudit ?? false,
         enforceAllowlist: false,
       }),
-    purgeContact: (jid) => purgeContactImpl(state, jid),
-    hasId: (id) => state.eventIds.has(id),
-    hasActiveEventsForContact: (jid) => {
-      const norm = normalizeJid(jid);
-      return state.events.some((ev) => normalizeJid(ev.contactJid) === norm);
-    },
-    appendEvent: (event) => appendEventImpl(state, event),
+    purgeContact: (jid) => state.sqliteStore.purgeContactEvents(jid),
+    hasId: (id) => state.sqliteStore.hasEventId(id),
+    hasActiveEventsForContact: (jid) =>
+      state.sqliteStore.hasEventsForContact(jid),
+    appendEvent: (event) => state.sqliteStore.upsertEvent(event),
     clearAllWithAudit: () => {
-      state.events = [];
-      state.eventIds.clear();
-      atomicWriteText(state.paths.eventsPath, "");
+      state.sqliteStore.clearEvents();
+      removeFileIfExists(state.paths.eventsPath);
       appendAudit(
         { source: "ui", action: "events_cleared", decision: "cleared" },
         state.overrideDataDir,
       );
       return { ok: true };
     },
-    clearAllBestEffort: () => clearAllBestEffortImpl(state),
-    getAllEvents: () => state.events,
-    getCount: () => state.events.length,
+    clearAllBestEffort: () => {
+      state.sqliteStore.clearEvents();
+      removeFileIfExists(state.paths.eventsPath);
+      return true;
+    },
+    getAllEvents: () => state.sqliteStore.queryEvents({ order: "asc" }),
+    queryEvents: (opts) => state.sqliteStore.queryEvents(opts),
+    getCount: () => state.sqliteStore.getEventCount(),
     readRecentAudit: (maxLines = MAX_AUDIT_RETURN) => {
       const rawTail = readJsonLinesTail(state.paths.auditPath, maxLines);
       const { cipher } = state;

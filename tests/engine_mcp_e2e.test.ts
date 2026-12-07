@@ -261,12 +261,13 @@ describe("Sidecar Engine & MCP Stdio End-to-End Integration", () => {
         assert.equal(aliceIngest.event.text, "Meet at 7pm!");
       }
 
-      const rawEventsText = readFileSync(engine.paths.eventsPath, "utf-8");
-      assert.match(rawEventsText, /"alg":"aes-256-gcm"/);
-      assert.doesNotMatch(rawEventsText, /Meet at 7pm!/);
-      assert.doesNotMatch(rawEventsText, /Secret group chatter/);
-      assert.doesNotMatch(rawEventsText, /Unselected private message/);
-      assert.doesNotMatch(rawEventsText, /Bob message should not be captured/);
+      const rawDbBytes = readFileSync(engine.paths.dbPath);
+      const rawDbText = rawDbBytes.toString("latin1");
+      assert.equal(rawDbBytes.subarray(0, 4).toString("ascii"), "WASQ");
+      assert.doesNotMatch(rawDbText, /Meet at 7pm!/);
+      assert.doesNotMatch(rawDbText, /Secret group chatter/);
+      assert.doesNotMatch(rawDbText, /Unselected private message/);
+      assert.doesNotMatch(rawDbText, /Bob message should not be captured/);
 
       const unauthRes = await fetch(`http://127.0.0.1:${port}/bridge/status`);
       assert.equal(unauthRes.status, 401);
