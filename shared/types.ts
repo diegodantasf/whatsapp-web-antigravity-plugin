@@ -107,6 +107,7 @@ export interface PluginPaths {
   protectedSidecarRoots: string[];
   allowlistPath: string;
   bridgePath: string;
+  dbPath: string;
   eventsPath: string;
   auditPath: string;
   authDir: string;

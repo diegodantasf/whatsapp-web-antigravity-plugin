@@ -56,6 +56,7 @@
       "hooks/path_normalize.ts",
       "sidecars/whatsapp-web/infra/sidecar_sdk_loader.ts"
     ],
+    "node:sqlite": ["sidecars/whatsapp-web/infra/sqlite_store.ts"],
     "baileys": ["sidecars/whatsapp-web/infra/baileys_socket.ts"],
     "pino": ["sidecars/whatsapp-web/infra/baileys_socket.ts"],
     "qrcode": ["sidecars/whatsapp-web/infra/qr_renderer.ts"],
@@ -367,6 +368,20 @@
       "contextConeExempt": false
     },
     {
+      "path": "sidecars/whatsapp-web/domain/search_query.ts",
+      "layer": "domain",
+      "responsibility": "Pure search query validator and safe SQLite FTS5 MATCH expression builder",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/sqlite_schema.ts",
+      "layer": "domain",
+      "responsibility": "Pure SQLite DDL schema, FTS5 sync triggers, and typed row mappers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "sidecars/whatsapp-web/fsm/connection_fsm_invariants.ts",
       "layer": "fsm",
       "responsibility": "Formal invariant predicates for CONNECTION_FSM",
@@ -441,6 +456,13 @@
       "layer": "infra",
       "responsibility": "Loopback 127.0.0.1 HTTP bridge server with token and SSRF guards",
       "capabilities": ["node:http"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/sqlite_store.ts",
+      "layer": "infra",
+      "responsibility": "Encrypted node:sqlite FTS5 database store persisted via AES-256-GCM + DPAPI",
+      "capabilities": ["node:sqlite"],
       "contextConeExempt": false
     },
     {
@@ -888,6 +910,13 @@
       "path": "tests/guard_disabled_plugin.test.ts",
       "layer": "test",
       "responsibility": "Disabled-plugin permission deferral and live sidecar_data isolation guard tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/sqlite_store.test.ts",
+      "layer": "test",
+      "responsibility": "Encrypted node:sqlite persistence, FTS5 search, injection resistance, and crypto-shred tests",
       "capabilities": [],
       "contextConeExempt": false
     }

@@ -103,6 +103,7 @@ export function getPaths(overrideDataDir?: string): PluginPaths {
     protectedSidecarRoots: getProtectedSidecarRoots(overrideDataDir),
     allowlistPath: join(dataDir, "allowlist.json"),
     bridgePath: join(dataDir, "bridge.json"),
+    dbPath: join(dataDir, "whatsapp.db.enc"),
     eventsPath: join(dataDir, "events.jsonl"),
     auditPath: join(dataDir, "audit.jsonl"),
     authDir: join(dataDir, "auth"),

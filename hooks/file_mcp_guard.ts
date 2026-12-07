@@ -39,6 +39,8 @@ const APPLY_PATCH_SIDECAR_MARKERS: readonly string[] = [
   "sidecar_data/whatsapp-web",
   "allowlist.json",
   "bridge.json",
+  "whatsapp.db.enc",
+  "whatsapp.db",
   "events.jsonl",
   "audit.jsonl",
   "creds.json",
@@ -48,6 +50,8 @@ const NON_WA_MCP_SIDECAR_MARKERS: readonly string[] = [
   "sidecar_data/whatsapp-web",
   "bridge.json",
   "allowlist.json",
+  "whatsapp.db.enc",
+  "whatsapp.db",
   "/bridge/send",
   "/bridge/events",
 ];

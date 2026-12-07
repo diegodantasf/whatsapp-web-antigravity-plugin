@@ -56,6 +56,17 @@ export function readTextFileOrNull(filePath: string): string | null {
   }
 }
 
+export function readBinaryFileOrNull(filePath: string): Buffer | null {
+  if (!existsSync(filePath)) {
+    return null;
+  }
+  try {
+    return readFileSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
 export function readAllJsonLines(filePath: string): {
   totalLines: number;
   items: unknown[];

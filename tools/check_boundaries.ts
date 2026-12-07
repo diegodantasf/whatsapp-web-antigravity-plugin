@@ -34,6 +34,7 @@ const BARE_NODE_BUILTINS = new Set([
   "process",
   "querystring",
   "readline",
+  "sqlite",
   "stream",
   "test",
   "timers",
@@ -72,6 +73,7 @@ const TEST_EXEMPT_IMPORT_CAPS = new Set([
   "node:net",
   "node:child_process",
   "node:os",
+  "node:sqlite",
 ]);
 
 const EXACT_SPEC_CAP_MAP: Readonly<Record<string, string>> = {
@@ -80,6 +82,7 @@ const EXACT_SPEC_CAP_MAP: Readonly<Record<string, string>> = {
   "node:net": "node:net",
   "node:child_process": "node:child_process",
   "node:os": "node:os",
+  "node:sqlite": "node:sqlite",
 };
 
 const PREFIX_PKG_CAPS = [

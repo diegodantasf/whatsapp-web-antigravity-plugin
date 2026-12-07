@@ -3,7 +3,10 @@ import {
   AUDIT_AAD,
   DISCOVERED_AAD,
   EVENT_AAD,
+  SQLITE_DB_AAD,
+  decryptBinaryBlob,
   decryptSymmetricJson,
+  encryptBinaryBlob,
   encryptSymmetricJson,
   generateMasterKeyMaterial,
   isSealedBoxEnvelope,
@@ -51,6 +54,8 @@ export interface AtRestCipher {
   decryptDiscoveredOrLegacy(raw: unknown): UnwrapOutcome | null;
   sealAudit(record: unknown): SealedBoxEnvelope;
   decryptAuditOrLegacy(raw: unknown): UnwrapOutcome | null;
+  encryptDbBytes(plain: Uint8Array): Buffer;
+  decryptDbBytes(blob: Uint8Array): Uint8Array | null;
   rotateKeys(): void;
 }
 
@@ -219,6 +224,11 @@ export function createAtRestKeyStore(
       }
       const dec = openSealedBox(raw, material.auditPrivB64, AUDIT_AAD);
       return dec.ok ? { value: dec.value, wasPlaintext: false } : null;
+    },
+    encryptDbBytes: (plain) => encryptBinaryBlob(plain, aesKey, SQLITE_DB_AAD),
+    decryptDbBytes: (blob) => {
+      const dec = decryptBinaryBlob(blob, aesKey, SQLITE_DB_AAD);
+      return dec.ok ? dec.data : null;
     },
     rotateKeys: () => {
       material = generateMasterKeyMaterial();

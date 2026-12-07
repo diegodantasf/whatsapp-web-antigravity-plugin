@@ -14,8 +14,11 @@ import { errorMessage } from "./types.ts";
 export const EVENT_AAD = "whatsapp-web:events:v1";
 export const DISCOVERED_AAD = "whatsapp-web:discovered:v1";
 export const AUDIT_AAD = "whatsapp-web:audit:v1";
+export const SQLITE_DB_AAD = "whatsapp-web:sqlite-db:v1";
 
 const ENVELOPE_VERSION = 1 as const;
+const BINARY_MAGIC = Buffer.from("WASQ", "ascii");
+const BINARY_HEADER_BYTES = BINARY_MAGIC.length + 1 + 12 + 16;
 const AES_ALG = "aes-256-gcm" as const;
 const SEALED_ALG = "x25519-aes-256-gcm" as const;
 const AES_KEY_BYTES = 32;
@@ -49,6 +52,9 @@ export interface MasterKeyMaterial {
 
 export type CryptoDecodeResult =
   { ok: true; value: unknown } | { ok: false; error: string };
+
+export type BinaryDecodeResult =
+  { ok: true; data: Uint8Array } | { ok: false; error: string };
 
 function decodeBase64Strict(raw: unknown, exactBytes?: number): Buffer | null {
   if (typeof raw !== "string" || raw.length === 0 || !BASE64_RE.test(raw)) {
@@ -136,6 +142,72 @@ export function decryptSymmetricJson(
     return { ok: false, error: "Malformed symmetric envelope fields." };
   }
   return decryptGcmBuffer(key, iv, tag, ct, Buffer.from(aad, "utf-8"));
+}
+
+export function encryptBinaryBlob(
+  plain: Uint8Array,
+  key: Buffer,
+  aad: string,
+): Buffer {
+  if (key.length !== AES_KEY_BYTES) {
+    throw new Error("Invalid AES-256 key length.");
+  }
+  const iv = randomBytes(GCM_IV_BYTES);
+  const cipher = createCipheriv(AES_ALG, key, iv);
+  cipher.setAAD(Buffer.from(aad, "utf-8"));
+  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([
+    BINARY_MAGIC,
+    Buffer.from([ENVELOPE_VERSION]),
+    iv,
+    tag,
+    ct,
+  ]);
+}
+
+export function decryptBinaryBlob(
+  blob: Uint8Array,
+  key: Buffer,
+  aad: string,
+): BinaryDecodeResult {
+  if (key.length !== AES_KEY_BYTES) {
+    return { ok: false, error: "Invalid AES-256 key length." };
+  }
+  const buf = Buffer.isBuffer(blob)
+    ? blob
+    : Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength);
+  if (buf.length < BINARY_HEADER_BYTES) {
+    return { ok: false, error: "Truncated encrypted binary blob." };
+  }
+  if (
+    !buf.subarray(0, BINARY_MAGIC.length).equals(BINARY_MAGIC) ||
+    buf[BINARY_MAGIC.length] !== ENVELOPE_VERSION
+  ) {
+    return { ok: false, error: "Unsupported encrypted binary header." };
+  }
+  const ivStart = BINARY_MAGIC.length + 1;
+  const tagStart = ivStart + GCM_IV_BYTES;
+  const ctStart = tagStart + GCM_TAG_BYTES;
+  try {
+    const decipher = createDecipheriv(
+      AES_ALG,
+      key,
+      buf.subarray(ivStart, tagStart),
+    );
+    decipher.setAAD(Buffer.from(aad, "utf-8"));
+    decipher.setAuthTag(buf.subarray(tagStart, ctStart));
+    const plain = Buffer.concat([
+      decipher.update(buf.subarray(ctStart)),
+      decipher.final(),
+    ]);
+    return { ok: true, data: plain };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Binary GCM decrypt failed: ${errorMessage(err)}`,
+    };
+  }
 }
 
 function deriveSealedKey(

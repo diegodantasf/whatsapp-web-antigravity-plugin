@@ -77,6 +77,19 @@ export function atomicWriteText(filePath: string, content: string): void {
   }
 }
 
+export function atomicWriteBinary(filePath: string, content: Uint8Array): void {
+  ensureDirSync(dirname(filePath));
+  const rand = randomBytes(6).toString("hex");
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${rand}.tmp`;
+  try {
+    writeFileSync(tmpPath, content, { mode: 0o600 });
+    renameWithRetry(tmpPath, filePath);
+  } catch (err) {
+    removeFileIfExists(tmpPath);
+    throw err;
+  }
+}
+
 export function rewriteJsonLinesAtomic(
   filePath: string,
   items: readonly unknown[],
