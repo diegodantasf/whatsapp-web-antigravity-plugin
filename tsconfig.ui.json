@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true
+  },
+  "include": [
+    "sidecars/whatsapp-web/ui/**/*.js",
+    "sidecars/whatsapp-web/ui/**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "sidecars/*/node_modules"
+  ]
+}

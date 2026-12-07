@@ -1,0 +1,21 @@
+{
+  "command": "node",
+  "args": ["main.ts"],
+  "restart_policy": "always",
+  "display_name": "WhatsApp Web",
+  "description": "Local WhatsApp Web sidecar (Baileys): pair via QR, manage selected 1:1 contacts with separate Pull/Send toggles, and inspect guarded events and audit logs.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "WhatsApp Web",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "WhatsApp Web"
+      }
+    ]
+  }
+}

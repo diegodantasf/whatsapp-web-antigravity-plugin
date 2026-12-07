@@ -1,0 +1,184 @@
+import {
+  stepFsm,
+  type FsmSpec,
+  type FsmStepResult,
+  type FsmTransition,
+} from "../shared/fsm_core.ts";
+import {
+  GUARD_FSM_INVARIANTS,
+  GUARD_TERMINAL_STATES,
+  type GuardAction,
+  type GuardEvent,
+  type GuardState,
+} from "./guard_fsm_invariants.ts";
+
+export type { GuardAction, GuardEvent, GuardState };
+
+type GuardTransition = FsmTransition<
+  GuardState,
+  GuardEvent,
+  never,
+  GuardAction
+>;
+
+const STATES: readonly GuardState[] = [
+  "START",
+  "CLASSIFY_TOOL",
+  "WA_MCP_DISPATCH",
+  "WA_PULL_POLICY_CHECK",
+  "WA_SEND_POLICY_CHECK",
+  "NON_WA_MCP_INSPECT",
+  "MCP_RESOURCE_INSPECT",
+  "FILE_TOOL_INSPECT",
+  "SHELL_PRECHECK",
+  "SHELL_TEST_EXEMPT_OR_MUTATE",
+  "DECIDE_ALLOW",
+  "DECIDE_FORCE_ASK",
+  "DECIDE_DENY",
+];
+
+const EVENTS: readonly GuardEvent[] = [
+  "PAYLOAD_INVALID",
+  "PAYLOAD_VALID",
+  "WA_MCP_PARSE_ERROR",
+  "WA_MCP_MATCHED",
+  "WA_TOOL_READONLY_SAFE",
+  "WA_TOOL_PULL",
+  "WA_TOOL_SEND",
+  "WA_TOOL_UNKNOWN",
+  "ALLOWLIST_ERROR",
+  "POLICY_DENIED",
+  "POLICY_PERMITTED",
+  "NON_WA_MCP_MATCHED",
+  "NON_WA_MCP_SIDECAR_HIT",
+  "NON_WA_MCP_CLEAN",
+  "RESOURCE_MATCHED",
+  "RESOURCE_WHATSAPP_OR_CONFLICT",
+  "RESOURCE_CLEAN",
+  "FILE_TOOL_MATCHED",
+  "FILE_SIDECAR_OR_NT_OR_BAD_URI",
+  "FILE_PLUGIN_MUTATION",
+  "FILE_CLEAN",
+  "SHELL_TOOL_MATCHED",
+  "SHELL_CONFLICT_OR_SIDECAR_OR_BRIDGE_OR_BAILEYS",
+  "SHELL_ENCODED_PS",
+  "SHELL_PRECHECK_CLEAN",
+  "SHELL_STRICT_TEST_RUN",
+  "SHELL_PLUGIN_MUTATION",
+  "SHELL_CLEAN",
+  "UNRELATED_TOOL",
+  "UNEXPECTED_ERROR",
+];
+
+const ACTIONS: readonly GuardAction[] = [
+  "AUDIT_ALLOW",
+  "AUDIT_DENY",
+  "AUDIT_FORCE_ASK",
+  "FORMAT_EXACT_APPROVAL",
+];
+
+function edge(
+  from: GuardState,
+  event: GuardEvent,
+  to: GuardState,
+  actions: readonly GuardAction[] = [],
+): GuardTransition {
+  return { from, event, to, actions };
+}
+
+const TRANSITIONS: readonly GuardTransition[] = [
+  // START
+  edge("START", "PAYLOAD_VALID", "CLASSIFY_TOOL"),
+  edge("START", "PAYLOAD_INVALID", "DECIDE_DENY"),
+  edge("START", "UNEXPECTED_ERROR", "DECIDE_DENY"),
+  // CLASSIFY_TOOL
+  edge("CLASSIFY_TOOL", "WA_MCP_PARSE_ERROR", "DECIDE_DENY", ["AUDIT_DENY"]),
+  edge("CLASSIFY_TOOL", "WA_MCP_MATCHED", "WA_MCP_DISPATCH"),
+  edge("CLASSIFY_TOOL", "NON_WA_MCP_MATCHED", "NON_WA_MCP_INSPECT"),
+  edge("CLASSIFY_TOOL", "RESOURCE_MATCHED", "MCP_RESOURCE_INSPECT"),
+  edge("CLASSIFY_TOOL", "FILE_TOOL_MATCHED", "FILE_TOOL_INSPECT"),
+  edge("CLASSIFY_TOOL", "SHELL_TOOL_MATCHED", "SHELL_PRECHECK"),
+  edge("CLASSIFY_TOOL", "UNRELATED_TOOL", "DECIDE_ALLOW"),
+  edge("CLASSIFY_TOOL", "UNEXPECTED_ERROR", "DECIDE_DENY"),
+  // WA_MCP_DISPATCH
+  edge("WA_MCP_DISPATCH", "WA_TOOL_READONLY_SAFE", "DECIDE_ALLOW", [
+    "AUDIT_ALLOW",
+  ]),
+  edge("WA_MCP_DISPATCH", "WA_TOOL_PULL", "WA_PULL_POLICY_CHECK"),
+  edge("WA_MCP_DISPATCH", "WA_TOOL_SEND", "WA_SEND_POLICY_CHECK"),
+  edge("WA_MCP_DISPATCH", "WA_TOOL_UNKNOWN", "DECIDE_DENY", ["AUDIT_DENY"]),
+  // WA_PULL_POLICY_CHECK
+  edge("WA_PULL_POLICY_CHECK", "ALLOWLIST_ERROR", "DECIDE_DENY", [
+    "AUDIT_DENY",
+  ]),
+  edge("WA_PULL_POLICY_CHECK", "POLICY_DENIED", "DECIDE_DENY", ["AUDIT_DENY"]),
+  edge("WA_PULL_POLICY_CHECK", "POLICY_PERMITTED", "DECIDE_ALLOW", [
+    "AUDIT_ALLOW",
+  ]),
+  // WA_SEND_POLICY_CHECK
+  edge("WA_SEND_POLICY_CHECK", "ALLOWLIST_ERROR", "DECIDE_DENY", [
+    "AUDIT_DENY",
+  ]),
+  edge("WA_SEND_POLICY_CHECK", "POLICY_DENIED", "DECIDE_DENY", ["AUDIT_DENY"]),
+  edge("WA_SEND_POLICY_CHECK", "POLICY_PERMITTED", "DECIDE_FORCE_ASK", [
+    "FORMAT_EXACT_APPROVAL",
+    "AUDIT_FORCE_ASK",
+  ]),
+  // NON_WA_MCP_INSPECT
+  edge("NON_WA_MCP_INSPECT", "NON_WA_MCP_SIDECAR_HIT", "DECIDE_DENY", [
+    "AUDIT_DENY",
+  ]),
+  edge("NON_WA_MCP_INSPECT", "NON_WA_MCP_CLEAN", "DECIDE_ALLOW"),
+  // MCP_RESOURCE_INSPECT
+  edge("MCP_RESOURCE_INSPECT", "RESOURCE_WHATSAPP_OR_CONFLICT", "DECIDE_DENY"),
+  edge("MCP_RESOURCE_INSPECT", "RESOURCE_CLEAN", "DECIDE_ALLOW"),
+  // FILE_TOOL_INSPECT
+  edge("FILE_TOOL_INSPECT", "FILE_SIDECAR_OR_NT_OR_BAD_URI", "DECIDE_DENY", [
+    "AUDIT_DENY",
+  ]),
+  edge("FILE_TOOL_INSPECT", "FILE_PLUGIN_MUTATION", "DECIDE_FORCE_ASK", [
+    "AUDIT_FORCE_ASK",
+  ]),
+  edge("FILE_TOOL_INSPECT", "FILE_CLEAN", "DECIDE_ALLOW"),
+  // SHELL_PRECHECK
+  edge(
+    "SHELL_PRECHECK",
+    "SHELL_CONFLICT_OR_SIDECAR_OR_BRIDGE_OR_BAILEYS",
+    "DECIDE_DENY",
+    ["AUDIT_DENY"],
+  ),
+  edge("SHELL_PRECHECK", "SHELL_ENCODED_PS", "DECIDE_FORCE_ASK", [
+    "AUDIT_FORCE_ASK",
+  ]),
+  edge("SHELL_PRECHECK", "SHELL_PRECHECK_CLEAN", "SHELL_TEST_EXEMPT_OR_MUTATE"),
+  // SHELL_TEST_EXEMPT_OR_MUTATE
+  edge("SHELL_TEST_EXEMPT_OR_MUTATE", "SHELL_STRICT_TEST_RUN", "DECIDE_ALLOW"),
+  edge(
+    "SHELL_TEST_EXEMPT_OR_MUTATE",
+    "SHELL_PLUGIN_MUTATION",
+    "DECIDE_FORCE_ASK",
+    ["AUDIT_FORCE_ASK"],
+  ),
+  edge("SHELL_TEST_EXEMPT_OR_MUTATE", "SHELL_CLEAN", "DECIDE_ALLOW"),
+];
+
+export const GUARD_FSM: FsmSpec<GuardState, GuardEvent, never, GuardAction> = {
+  id: "guard_fsm",
+  states: STATES,
+  initial: "START",
+  terminalStates: GUARD_TERMINAL_STATES,
+  events: EVENTS,
+  guards: [],
+  actions: ACTIONS,
+  defaultPolicy: "reject_fail_closed",
+  failClosedState: "DECIDE_DENY",
+  transitions: TRANSITIONS,
+  invariants: GUARD_FSM_INVARIANTS,
+};
+
+export function runGuardTransition(
+  state: GuardState,
+  event: GuardEvent,
+): FsmStepResult<GuardState, GuardAction> {
+  return stepFsm(GUARD_FSM, state, event);
+}

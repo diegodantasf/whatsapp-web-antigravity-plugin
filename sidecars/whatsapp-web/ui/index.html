@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'"
+    />
+    <title>WhatsApp Web (Guarded)</title>
+    <script src="/preload.js"></script>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="title-group">
+          <div class="logo-dot">WA</div>
+          <div>
+            <h1>WhatsApp Web</h1>
+            <p class="subtitle">1:1 Contacts Only &bull; Groups &amp; Unselected Dropped Pre-Decryption &bull; Approval-Gated Send</p>
+          </div>
+        </div>
+        <span id="status-badge" class="badge badge-muted">Connecting...</span>
+      </header>
+
+      <section class="card" id="connection-card">
+        <div class="card-head">
+          <h2>Connection</h2>
+          <div class="btn-row">
+            <button id="btn-connect" class="btn btn-primary" type="button">Connect</button>
+            <button id="btn-disconnect" class="btn" type="button">Disconnect</button>
+            <button id="btn-logout" class="btn btn-danger" type="button">Reset &amp; Re-Pair</button>
+          </div>
+        </div>
+        <div id="account-info" class="meta-line"></div>
+        <div id="error-banner" class="alert alert-error hidden"></div>
+        <div id="qr-container" class="qr-box hidden">
+          <img id="qr-image" alt="WhatsApp Web QR Code" />
+          <div class="qr-help">
+            <strong>Link with WhatsApp</strong>
+            <ol>
+              <li>Open WhatsApp on your phone.</li>
+              <li>Go to <b>Linked Devices</b> &rarr; <b>Link a Device</b>.</li>
+              <li>Scan this QR code.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Selected Contacts (Allowlist)</h2>
+          <span id="allowlist-counts" class="muted"></span>
+        </div>
+        <p class="hint">
+          Only 1:1 individual phone numbers are permitted. Groups, broadcasts, channels, and
+          unselected contacts are dropped at the socket layer before decryption—and deterministically
+          hard-blocked by the PreToolUse guard.
+        </p>
+
+        <form id="add-contact-form" class="add-form">
+          <div class="form-row">
+            <input
+              id="input-phone"
+              type="text"
+              placeholder="+5511999998888 (E.164)"
+              required
+              autocomplete="off"
+            />
+            <input
+              id="input-label"
+              type="text"
+              placeholder="Contact label (e.g. Mom)"
+              autocomplete="off"
+            />
+          </div>
+          <div class="form-row form-row-bottom">
+            <label class="checkbox-label">
+              <input id="input-pull" type="checkbox" checked />
+              <span>Allow Pull Events</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="input-send" type="checkbox" />
+              <span>Allow Send (Always Prompts Approval)</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Add Contact</button>
+          </div>
+          <div id="form-error" class="alert alert-error hidden"></div>
+          <div id="form-info" class="alert alert-info hidden"></div>
+        </form>
+
+        <div id="allowlist-list" class="list"></div>
+
+        <details id="discovered-section" class="discovered">
+          <summary>Discovered 1:1 Contacts (metadata only, no message contents) <span id="discovered-count"></span></summary>
+          <div id="discovered-list" class="list compact-list"></div>
+        </details>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Captured Events (Pull-Allowed Only)</h2>
+          <div class="btn-row btn-row-center">
+            <span id="ttl-badge" class="badge badge-muted">14-day TTL</span>
+            <button id="btn-clear-events" class="btn btn-sm" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="events-list" class="list compact-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Guard &amp; Activity Audit Log</h2>
+        </div>
+        <div id="audit-list" class="list compact-list"></div>
+      </section>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

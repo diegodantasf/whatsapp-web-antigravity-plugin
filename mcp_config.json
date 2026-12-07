@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "whatsapp-web": {
+      "command": "node",
+      "args": [
+        "mcp/server.ts"
+      ]
+    }
+  }
+}

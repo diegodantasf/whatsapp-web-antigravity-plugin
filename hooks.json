@@ -1,0 +1,17 @@
+{
+  "whatsapp-web-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*|.*whatsapp.*|run_command|manage_task|send_command_input|read_file|view_file|view_file_outline|view_code_item|write_file|write_to_file|create_file|edit_file|multi_edit|replace_file_content|multi_replace_file_content|delete_file|move_file|rename_file|copy_file|notebook_edit|apply_patch|grep_search|find_by_name|list_dir|grep|glob|list_resources|read_resource",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hooks\\pre_tool_guard.cmd",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

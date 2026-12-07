@@ -1,0 +1,881 @@
+{
+  "schemaVersion": 1,
+  "pluginName": "whatsapp-web",
+  "budgets": {
+    "maxFileLinesHard": 500,
+    "maxFileLinesWarn": 350,
+    "maxFunctionLines": 80,
+    "maxCyclomaticComplexity": 15,
+    "maxDirectLocalImports": 10,
+    "maxTransitiveConeFiles": 16,
+    "maxTransitiveConeLines": 2500,
+    "maxRootAgentsMdLines": 120,
+    "maxRulesAgentsMdLines": 20
+  },
+  "layers": {
+    "contracts":  { "canImport": ["contracts"] },
+    "domain":     { "canImport": ["contracts", "domain"] },
+    "fsm":        { "canImport": ["contracts", "domain", "fsm"] },
+    "infra":      { "canImport": ["contracts", "domain", "fsm", "infra"] },
+    "service":    { "canImport": ["contracts", "domain", "fsm", "infra", "service"] },
+    "entrypoint": { "canImport": ["contracts", "domain", "fsm", "infra", "service", "entrypoint"] },
+    "ui":         { "canImport": ["ui"] },
+    "tooling":    { "canImport": ["contracts", "domain", "fsm", "tooling"] },
+    "test":       { "canImport": ["contracts", "domain", "fsm", "infra", "service", "entrypoint", "tooling", "test"] }
+  },
+  "entrypoints": [
+    "hooks/pre_tool_guard.ts",
+    "mcp/server.ts",
+    "sidecars/whatsapp-web/main.ts",
+    "sidecars/whatsapp-web/ui/app.js",
+    "tools/verify.ts"
+  ],
+  "fsms": [
+    "sidecars/whatsapp-web/fsm/connection_fsm.ts",
+    "hooks/guard_fsm.ts",
+    "shared/contact_lifecycle_fsm.ts"
+  ],
+  "capabilities": {
+    "node:fs_read": [
+      "shared/fs_read.ts",
+      "tools/fs_paths.ts",
+      "tools/manifest.ts",
+      "tools/ast_program.ts",
+      "tools/check_format.ts",
+      "tools/check_modularity.ts",
+      "tools/check_modularity_graph.ts",
+      "tools/check_ui_html.ts",
+      "tools/check_docs.ts"
+    ],
+    "node:fs_write": ["shared/fs_write.ts"],
+    "node:http": ["sidecars/whatsapp-web/infra/bridge_server.ts"],
+    "node:net": [],
+    "node:child_process": ["sidecars/whatsapp-web/infra/dpapi_key_store.ts"],
+    "node:os": [
+      "shared/paths.ts",
+      "hooks/path_normalize.ts",
+      "sidecars/whatsapp-web/infra/sidecar_sdk_loader.ts"
+    ],
+    "baileys": ["sidecars/whatsapp-web/infra/baileys_socket.ts"],
+    "pino": ["sidecars/whatsapp-web/infra/baileys_socket.ts"],
+    "qrcode": ["sidecars/whatsapp-web/infra/qr_renderer.ts"],
+    "typescript": [
+      "tools/symbol_trace.ts",
+      "tools/ast_program.ts",
+      "tools/check_modularity.ts",
+      "tools/check_modularity_graph.ts",
+      "tools/check_dynamic.ts",
+      "tools/check_sinks.ts",
+      "tools/check_boundaries.ts",
+      "tools/check_hygiene_ast.ts",
+      "tools/check_hygiene.ts",
+      "tools/check_ui_html.ts",
+      "tools/check_docs.ts",
+      "tools/check_ui_and_docs.ts"
+    ],
+    "prettier": ["tools/check_format.ts"],
+    "process_env": [
+      "shared/paths.ts",
+      "sidecars/whatsapp-web/infra/sidecar_config.ts"
+    ],
+    "json_parse": ["shared/json.ts"],
+    "dynamic_import_sidecar_sdk": ["sidecars/whatsapp-web/infra/sidecar_sdk_loader.ts"],
+    "brand_jid": ["shared/jid.ts"],
+    "brand_label": ["shared/jid.ts"],
+    "brand_message": ["shared/policy_eval.ts"]
+  },
+  "sinks": {
+    "sink_baileys_send": ["sidecars/whatsapp-web/infra/baileys_socket.ts"],
+    "sink_save_allowlist": [
+      "sidecars/whatsapp-web/service/contact_manager.ts",
+      "sidecars/whatsapp-web/service/lid_registry.ts",
+      "sidecars/whatsapp-web/service/session_lifecycle.ts",
+      "sidecars/whatsapp-web/service/engine.ts"
+    ],
+    "sink_fs_write": ["shared/fs_write.ts"],
+    "sink_http_server": ["sidecars/whatsapp-web/infra/bridge_server.ts"],
+    "sink_fetch": ["mcp/bridge_client.ts"],
+    "sink_child_process": ["sidecars/whatsapp-web/infra/dpapi_key_store.ts"]
+  },
+  "invariants": {
+    "INV-SEC-001": "1:1 individual contacts only; groups/broadcasts/channels/wildcards hard-blocked at every layer",
+    "INV-SEC-002": "Pre-decryption stanza & history-sync drop for unselected/group traffic",
+    "INV-SEC-003": "Send always requires allowSend=true AND PreToolUse force_ask with byte-identical text",
+    "INV-SEC-004": "Fail-closed guard on corrupt allowlist, malformed input, unknown tools, and anti-bypass file/shell/MCP paths",
+    "INV-SEC-005": "Strict 14-day TTL & immediate purge on revoke/remove/logout",
+    "INV-SEC-006": "Loopback-only bridge & X-Sidecar-Token fail-closed UI isolation with zero DOM XSS sinks",
+    "INV-SEC-007": "Events, discovered contacts, and audit logs encrypted at rest via AES-256-GCM / X25519 sealed boxes under Windows DPAPI CurrentUser key"
+  },
+  "modules": [
+    {
+      "path": "shared/types.ts",
+      "layer": "contracts",
+      "responsibility": "Shared domain types, branded nominal types, constants, assertNever, errorMessage",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/json.ts",
+      "layer": "domain",
+      "responsibility": "Sole JSON.parse boundary and safe plain-object helpers",
+      "capabilities": ["json_parse"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/crypto_envelope.ts",
+      "layer": "domain",
+      "responsibility": "Pure AES-256-GCM and X25519 sealed-box envelope encryption primitives",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/jid.ts",
+      "layer": "domain",
+      "responsibility": "JID, E.164 phone, and contact label canonicalization and block checks",
+      "capabilities": ["brand_jid", "brand_label"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/ttl.ts",
+      "layer": "domain",
+      "responsibility": "Pure 14-day event TTL and future clock-skew timestamp clamping",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/contact_match.ts",
+      "layer": "domain",
+      "responsibility": "Pure contact sanitization, allowlist matching, and empty policy builder",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/policy_eval.ts",
+      "layer": "domain",
+      "responsibility": "Pure 1:1 contact pull and send policy evaluation with ValidatedOutgoingText branding",
+      "capabilities": ["brand_message"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/fsm_core.ts",
+      "layer": "fsm",
+      "responsibility": "Generic declarative FSM types, BFS graph builder, and stepFsm interpreter",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/contact_lifecycle_invariants.ts",
+      "layer": "fsm",
+      "responsibility": "Formal invariant predicates and state permission helpers for CONTACT_LIFECYCLE_FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/contact_lifecycle_fsm.ts",
+      "layer": "fsm",
+      "responsibility": "Declarative contact allowlist, pull, send, and 14-day TTL lifecycle FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/paths.ts",
+      "layer": "infra",
+      "responsibility": "Single shared process.env reader and canonical plugin/sidecar path resolver",
+      "capabilities": ["process_env", "node:os"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/fs_read.ts",
+      "layer": "infra",
+      "responsibility": "Read-only filesystem and NDJSON tail primitives",
+      "capabilities": ["node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/fs_write.ts",
+      "layer": "infra",
+      "responsibility": "Atomic file write, rename retry, and directory lifecycle primitives",
+      "capabilities": ["node:fs_write"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/allowlist_read.ts",
+      "layer": "infra",
+      "responsibility": "Read-only allowlist loader and stat signature helper",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/allowlist_write.ts",
+      "layer": "infra",
+      "responsibility": "Restricted atomic allowlist writer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "shared/audit_store.ts",
+      "layer": "infra",
+      "responsibility": "Best-effort NDJSON audit log appender",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/guard_fsm_invariants.ts",
+      "layer": "fsm",
+      "responsibility": "Formal invariant predicates for GUARD_FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/guard_fsm.ts",
+      "layer": "fsm",
+      "responsibility": "Declarative PreToolUse fail-closed decision matrix FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/arg_extract.ts",
+      "layer": "domain",
+      "responsibility": "Pure tool argument alias, MCP extraction, patch header, and candidate path parsing",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/shell_patterns.ts",
+      "layer": "domain",
+      "responsibility": "Pure shell command canonicalization and anti-bypass regex/marker definitions",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/path_normalize.ts",
+      "layer": "infra",
+      "responsibility": "Windows/POSIX adversarial path canonicalization and active bridge port reader",
+      "capabilities": ["node:os"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/file_mcp_guard.ts",
+      "layer": "service",
+      "responsibility": "File tool and non-WhatsApp MCP anti-bypass policy checks",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/shell_guard.ts",
+      "layer": "service",
+      "responsibility": "Shell command obfuscation, sidecar/bridge/baileys, and strict test-run guard",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/whatsapp_mcp_guard.ts",
+      "layer": "service",
+      "responsibility": "WhatsApp MCP tool dispatch, allowlist evaluation, and force_ask formatting",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "hooks/pre_tool_evaluator.ts",
+      "layer": "service",
+      "responsibility": "GUARD_FSM PreToolUse orchestrator composing all tool category guards",
+      "capabilities": [],
+      "contextConeExempt": true
+    },
+    {
+      "path": "hooks/pre_tool_guard.ts",
+      "layer": "entrypoint",
+      "responsibility": "Thin bounded-stdin fail-closed JSON PreToolUse CLI entrypoint",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "mcp/tool_schemas.ts",
+      "layer": "contracts",
+      "responsibility": "MCP server metadata and 4 WhatsApp tool JSON schemas",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "mcp/bridge_client.ts",
+      "layer": "infra",
+      "responsibility": "Loopback-pinned bridge.json reader and authenticated HTTP bridge client",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "mcp/tool_handler.ts",
+      "layer": "service",
+      "responsibility": "Defense-in-depth policy re-evaluation and MCP tool call handler",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "mcp/jsonrpc_handler.ts",
+      "layer": "service",
+      "responsibility": "JSON-RPC 2.0 protocol request/notification dispatcher",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "mcp/server.ts",
+      "layer": "entrypoint",
+      "responsibility": "Bounded-line stdio JSON-RPC framing server entrypoint",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/types/ambient.d.ts",
+      "layer": "contracts",
+      "responsibility": "Ambient module declarations for qrcode and sidecar_sdk only",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/contracts/engine_types.ts",
+      "layer": "contracts",
+      "responsibility": "WhatsAppSocketPort and SidecarEngine port/facade interfaces",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/event_codec.ts",
+      "layer": "domain",
+      "responsibility": "Pure CapturedEvent sanitization and serialization codec",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/message_extract.ts",
+      "layer": "domain",
+      "responsibility": "Pure Baileys message layer unwrapping and text extraction",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/phone_candidates.ts",
+      "layer": "domain",
+      "responsibility": "Pure Brazilian 8/9-digit phone lookup candidate builder and selector",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/fsm/connection_fsm_invariants.ts",
+      "layer": "fsm",
+      "responsibility": "Formal invariant predicates for CONNECTION_FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/fsm/connection_fsm.ts",
+      "layer": "fsm",
+      "responsibility": "Declarative WhatsApp connection, QR, auth, and logout lifecycle FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/sidecar_config.ts",
+      "layer": "infra",
+      "responsibility": "Single sidecar process.env configuration reader",
+      "capabilities": ["process_env"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/qr_renderer.ts",
+      "layer": "infra",
+      "responsibility": "QR string to PNG data URL encoder",
+      "capabilities": ["qrcode"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/sidecar_sdk_loader.ts",
+      "layer": "infra",
+      "responsibility": "Dynamic loader for Antigravity sidecar_sdk with config fallback",
+      "capabilities": ["node:os", "dynamic_import_sidecar_sdk"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/ui_assets.ts",
+      "layer": "infra",
+      "responsibility": "Startup static preloader and security headers for all browser UI assets",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/baileys_socket.ts",
+      "layer": "infra",
+      "responsibility": "Sole Baileys and pino socket adapter implementing WhatsAppSocketPort",
+      "capabilities": ["baileys", "pino"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/event_store.ts",
+      "layer": "infra",
+      "responsibility": "In-memory and NDJSON event store with 14-day TTL pruning and compaction",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/discovered_store.ts",
+      "layer": "infra",
+      "responsibility": "1:1 discovered contacts metadata cache with 14-day TTL persistence",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/bridge_file.ts",
+      "layer": "infra",
+      "responsibility": "PID-guarded bridge.json writer and cleanup helper",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/bridge_server.ts",
+      "layer": "infra",
+      "responsibility": "Loopback 127.0.0.1 HTTP bridge server with token and SSRF guards",
+      "capabilities": ["node:http"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/infra/dpapi_key_store.ts",
+      "layer": "infra",
+      "responsibility": "Windows DPAPI CurrentUser key protector and at-rest AES/X25519 cipher store",
+      "capabilities": ["node:child_process"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/predecrypt_cache.ts",
+      "layer": "service",
+      "responsibility": "Pre-decryption allowlist cache and shouldIgnoreJid evaluation",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/lid_registry.ts",
+      "layer": "service",
+      "responsibility": "Bijective PN-LID registry, anti-hijack eviction, and LID prefetch",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/contact_upsert_helpers.ts",
+      "layer": "service",
+      "responsibility": "Contact upsert validation, canonical WhatsApp lookup, and lifecycle helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/contact_manager.ts",
+      "layer": "service",
+      "responsibility": "UI-only contact upsert/remove driving CONTACT_LIFECYCLE_FSM and event purge",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/message_candidates.ts",
+      "layer": "service",
+      "responsibility": "Incoming message candidate JID resolution and own-account detection helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/message_ingest.ts",
+      "layer": "service",
+      "responsibility": "Guarded 1:1 message ingest, 14-day TTL clamping, and unselected drop enforcement",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/message_service.ts",
+      "layer": "service",
+      "responsibility": "Message pull query and validated 1:1 send service facade",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/session_events.ts",
+      "layer": "service",
+      "responsibility": "Baileys socket event wiring for connection updates, messages, and history sync",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/session_lifecycle.ts",
+      "layer": "service",
+      "responsibility": "Connection session lifecycle service driving CONNECTION_FSM",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/engine_state_view.ts",
+      "layer": "service",
+      "responsibility": "Read-only sidecar status summary and UI state projection helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/engine.ts",
+      "layer": "service",
+      "responsibility": "Sidecar engine composition facade preserving full 21-member public contract",
+      "capabilities": [],
+      "contextConeExempt": true
+    },
+    {
+      "path": "sidecars/whatsapp-web/main.ts",
+      "layer": "entrypoint",
+      "responsibility": "SidecarApp host entrypoint enforcing X-Sidecar-Token and serving preloaded UI",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/index.html",
+      "layer": "ui",
+      "responsibility": "CSP-hardened HTML shell for the WhatsApp Web sidecar Aux Pane",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/types.d.ts",
+      "layer": "ui",
+      "responsibility": "Browser UI JSDoc ambient type definitions",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/css/tokens.css",
+      "layer": "ui",
+      "responsibility": "Light and dark CSS custom property tokens",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/css/base.css",
+      "layer": "ui",
+      "responsibility": "Base reset, typography, and layout container styles",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/css/components.css",
+      "layer": "ui",
+      "responsibility": "Cards, badges, buttons, forms, QR box, and allowlist row styles",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/css/events.css",
+      "layer": "ui",
+      "responsibility": "Clustered captured event and audit log row styles",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/dom.js",
+      "layer": "ui",
+      "responsibility": "XSS-free DOM construction and safe lookup helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/theme.js",
+      "layer": "ui",
+      "responsibility": "Host Antigravity light/dark theme synchronization",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/api.js",
+      "layer": "ui",
+      "responsibility": "Authenticated POST client for SidecarApp API endpoints",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/store.js",
+      "layer": "ui",
+      "responsibility": "UI polling, mutation serialization, and diff signature store",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/render_status.js",
+      "layer": "ui",
+      "responsibility": "Connection badge, QR preview, and summary counters renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/render_allowlist.js",
+      "layer": "ui",
+      "responsibility": "Selected 1:1 contacts list and Pull/Send toggle renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/render_discovered.js",
+      "layer": "ui",
+      "responsibility": "Discovered 1:1 metadata-only contact picker renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/render_events.js",
+      "layer": "ui",
+      "responsibility": "Per-contact clustered event history renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/render_audit.js",
+      "layer": "ui",
+      "responsibility": "Guard and activity audit trail renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/app.js",
+      "layer": "ui",
+      "responsibility": "Browser ESM entrypoint wiring form, buttons, store, and renderers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/diagnostics.ts",
+      "layer": "tooling",
+      "responsibility": "Diagnostic types, deterministic sorting, and text/JSON report formatters",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/fs_paths.ts",
+      "layer": "tooling",
+      "responsibility": "POSIX path normalization, case-exact disk verification, and tracked file discovery",
+      "capabilities": ["node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/manifest_parse.ts",
+      "layer": "tooling",
+      "responsibility": "Pure schema parser and validator for architecture.manifest.json",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/manifest.ts",
+      "layer": "tooling",
+      "responsibility": "Manifest disk loader and DRIFT-001 bidirectional 1:1 coverage checker",
+      "capabilities": ["node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/symbol_trace.ts",
+      "layer": "tooling",
+      "responsibility": "TypeChecker alias unwrapping and local const/destructure call target tracer",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/ast_program.ts",
+      "layer": "tooling",
+      "responsibility": "Backend/UI ts.Program builders, TS-001, and ESM-001 import graph builder",
+      "capabilities": ["typescript", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_format.ts",
+      "layer": "tooling",
+      "responsibility": "FMT-001 pure default Prettier formatting verifier (zero custom config)",
+      "capabilities": ["prettier", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_modularity_graph.ts",
+      "layer": "tooling",
+      "responsibility": "MOD-005 context cones, MOD-006 Tarjan SCC cycles, and MOD-007 orphans/dead exports",
+      "capabilities": ["typescript", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_modularity.ts",
+      "layer": "tooling",
+      "responsibility": "MOD-001..MOD-004 file/function/CC/barrel/default checks and modularity orchestrator",
+      "capabilities": ["typescript", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_dynamic.ts",
+      "layer": "tooling",
+      "responsibility": "CAP-003 dynamic/metaprogramming escape hatch and child_process shell: true ban",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_sinks.ts",
+      "layer": "tooling",
+      "responsibility": "CAP-002 TypeChecker symbol-unwrapped sensitive sink allowlist enforcement",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_ratchet.ts",
+      "layer": "tooling",
+      "responsibility": "DRIFT-003 least-privilege exact capability ratchet verifier",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_boundaries.ts",
+      "layer": "tooling",
+      "responsibility": "ARCH-001 layer DAG, CAP-001 import allowlists, and boundaries orchestrator",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_hygiene_ast.ts",
+      "layer": "tooling",
+      "responsibility": "SEC-003 JSON.parse, SEC-004 assertNever/FSM switch, SEC-005 env, ESM-002, TYPE-001",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_hygiene.ts",
+      "layer": "tooling",
+      "responsibility": "SEC-001 escape hatch ban, SEC-002 empty catch ban, and hygiene orchestrator",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_ui_html.ts",
+      "layer": "tooling",
+      "responsibility": "UI-002 index.html inline script/handler/disk/DOM-ID and ui_assets preload checks",
+      "capabilities": ["typescript", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_docs.ts",
+      "layer": "tooling",
+      "responsibility": "DRIFT-002 AGENTS.md and rules/AGENTS.md line caps and AST/disk reference checks",
+      "capabilities": ["typescript", "node:fs_read"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/check_ui_and_docs.ts",
+      "layer": "tooling",
+      "responsibility": "UI-001 browser JS XSS sink ban and UI/docs verification orchestrator",
+      "capabilities": ["typescript"],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/verify_fsm_graph.ts",
+      "layer": "tooling",
+      "responsibility": "FSM-001..FSM-003 reachability, dead-state, and determinism checks",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/verify_fsms.ts",
+      "layer": "tooling",
+      "responsibility": "FSM-004 fail-closed completeness, FSM-005 formal invariants, and built-in FSM verifier",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tools/verify.ts",
+      "layer": "tooling",
+      "responsibility": "Deterministic async verification orchestrator and CLI entrypoint (--json)",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/test_helpers.ts",
+      "layer": "test",
+      "responsibility": "Shared temp-dir harness, cmd /c hook runner, and allowlist fixtures",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/guard_pull_send.test.ts",
+      "layer": "test",
+      "responsibility": "PreToolUse pull, send force_ask, and fail-closed allowlist tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/guard_antibypass.test.ts",
+      "layer": "test",
+      "responsibility": "PreToolUse file/shell anti-bypass and strict test-run exemption tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/guard_round2.test.ts",
+      "layer": "test",
+      "responsibility": "Round 2 adversarial path traversal, patch, NT/UNC, and BiDi guard tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/engine_mcp_e2e.test.ts",
+      "layer": "test",
+      "responsibility": "Sidecar ingest, MCP stdio E2E, and Brazilian phone lookup tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/engine_ttl_predecrypt.test.ts",
+      "layer": "test",
+      "responsibility": "14-day TTL pruning, compaction, and pre-decryption ignore filter tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/engine_adversarial.test.ts",
+      "layer": "test",
+      "responsibility": "LID anti-hijack, SSRF, HTTP/1.0, logout wipe, and missing UI token tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/sidecar_ui.test.ts",
+      "layer": "test",
+      "responsibility": "Sidecar main.ts boot, preloaded UI assets, CSP, and X-Sidecar-Token tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/fsm_verify.test.ts",
+      "layer": "test",
+      "responsibility": "Runtime FSM transitions and positive/negative verifyFsmSpec proofs",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/fuzz_guards.test.ts",
+      "layer": "test",
+      "responsibility": "Seeded deterministic property-based fuzzing over JID, path, shell, and TTL guards",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/golden_schemas.test.ts",
+      "layer": "test",
+      "responsibility": "Backward-compatibility golden schema tests for all persisted disk files",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/verifier_self.test.ts",
+      "layer": "test",
+      "responsibility": "Live repo verification and negative fixture regression tests for tools/verify.ts",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/crypto_at_rest.test.ts",
+      "layer": "test",
+      "responsibility": "AES-256-GCM, X25519 sealed-box, Windows DPAPI, migration, and crypto-shredding tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    }
+  ]
+}

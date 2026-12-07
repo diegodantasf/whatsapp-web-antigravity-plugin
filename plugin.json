@@ -1,0 +1,12 @@
+{
+  "name": "whatsapp-web",
+  "displayName": "WhatsApp Web (Guarded)",
+  "version": "1.0.0",
+  "description": "Local WhatsApp Web sidecar, skill, MCP server, and deterministic PreToolUse guard: pull events only from selected 1:1 contacts and send messages only after explicit approval.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check WhatsApp Web connection status and list my selected contacts",
+    "Pull recent WhatsApp events from my selected contacts",
+    "Draft a WhatsApp message to an allowed contact and ask for my approval to send"
+  ]
+}

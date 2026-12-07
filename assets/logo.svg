@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="WhatsApp Web Guarded">
+  <!-- ~10% outer margin baked in -->
+  <rect x="14" y="14" width="100" height="100" rx="26" fill="#16A34A"/>
+  <!-- Speech bubble -->
+  <path d="M64 34c-16.6 0-30 12.6-30 28.2 0 5.5 1.7 10.6 4.6 15l-4.2 14.3 15.1-3.9c4.4 2.1 9.3 3.2 14.5 3.2 16.6 0 30-12.6 30-28.2C94 46.6 80.6 34 64 34z" fill="#FFFFFF"/>
+  <!-- Shield emblem inside speech bubble for deterministic guard -->
+  <path d="M64 44l14 5.5v11.3c0 9.4-6 17.5-14 20.2-8-2.7-14-10.8-14-20.2V49.5L64 44z" fill="#15803D"/>
+  <!-- Checkmark inside shield -->
+  <path d="M57.5 62.5l4.5 4.5 9.5-9.5" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

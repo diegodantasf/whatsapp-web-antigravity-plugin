@@ -1,0 +1,9 @@
+node_modules/
+sidecars/*/node_modules/
+package-lock.json
+sidecars/*/package-lock.json
+*.md
+*.html
+*.svg
+*.cmd
+.git/

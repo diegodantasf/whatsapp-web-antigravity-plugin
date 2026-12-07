@@ -1,0 +1,12 @@
+{
+  "name": "whatsapp-web-sidecar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Guarded WhatsApp Web sidecar for Antigravity using Baileys",
+  "dependencies": {
+    "baileys": "^7.1.0",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}
