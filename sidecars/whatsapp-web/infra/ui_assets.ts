@@ -126,6 +126,12 @@ export const UI_STATIC_MANIFEST: readonly UiStaticManifestEntry[] = [
   },
   {
     route: "/app.js",
+    diskRelPath: "js/event_search.js",
+    contentType: JS_CONTENT_TYPE,
+    headers: STATIC_ASSET_HEADERS,
+  },
+  {
+    route: "/app.js",
     diskRelPath: "js/render_audit.js",
     contentType: JS_CONTENT_TYPE,
     headers: STATIC_ASSET_HEADERS,

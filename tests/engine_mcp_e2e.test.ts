@@ -120,7 +120,7 @@ async function verifyMcpRpcSession(
 
   const pullOk = await client.rpc(4, "tools/call", {
     name: "whatsapp_pull_events",
-    arguments: { contact: "Alice" },
+    arguments: { contact: "Alice", query: "meet 7pm" },
   });
   const pullOkData = parseToolContent(pullOk);
   assert.equal(ownProp(pullOkData, "ok"), true);
@@ -128,6 +128,14 @@ async function verifyMcpRpcSession(
   const events = ownProp(pullOkData, "events");
   assert.ok(Array.isArray(events) && isPlainObject(events[0]));
   assert.equal(ownProp(events[0], "text"), "Meet at 7pm!");
+
+  const pullMiss = await client.rpc(40, "tools/call", {
+    name: "whatsapp_pull_events",
+    arguments: { query: "Secret group chatter" },
+  });
+  const pullMissData = parseToolContent(pullMiss);
+  assert.equal(ownProp(pullMissData, "ok"), true);
+  assert.equal(ownProp(pullMissData, "count"), 0);
 
   const pullDenied = await client.rpc(5, "tools/call", {
     name: "whatsapp_pull_events",

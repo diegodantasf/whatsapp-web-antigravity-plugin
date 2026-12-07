@@ -158,6 +158,13 @@
       "contextConeExempt": false
     },
     {
+      "path": "shared/search_query.ts",
+      "layer": "domain",
+      "responsibility": "Pure search query validator and safe SQLite FTS5 MATCH expression builder",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "shared/fsm_core.ts",
       "layer": "fsm",
       "responsibility": "Generic declarative FSM types, BFS graph builder, and stepFsm interpreter",
@@ -368,13 +375,6 @@
       "contextConeExempt": false
     },
     {
-      "path": "sidecars/whatsapp-web/domain/search_query.ts",
-      "layer": "domain",
-      "responsibility": "Pure search query validator and safe SQLite FTS5 MATCH expression builder",
-      "capabilities": [],
-      "contextConeExempt": false
-    },
-    {
       "path": "sidecars/whatsapp-web/domain/sqlite_schema.ts",
       "layer": "domain",
       "responsibility": "Pure SQLite DDL schema, FTS5 sync triggers, and typed row mappers",
@@ -522,6 +522,13 @@
       "contextConeExempt": false
     },
     {
+      "path": "sidecars/whatsapp-web/service/event_query_service.ts",
+      "layer": "service",
+      "responsibility": "Allowlist-scoped SQLite FTS5 event query and search service helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "sidecars/whatsapp-web/service/session_events.ts",
       "layer": "service",
       "responsibility": "Baileys socket event wiring for connection updates, messages, and history sync",
@@ -651,6 +658,13 @@
       "path": "sidecars/whatsapp-web/ui/js/render_events.js",
       "layer": "ui",
       "responsibility": "Per-contact clustered event history renderer",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/event_search.js",
+      "layer": "ui",
+      "responsibility": "Debounced SQLite FTS5 search bar controller for Captured Events UI",
       "capabilities": [],
       "contextConeExempt": false
     },

@@ -106,6 +106,16 @@
             <button id="btn-clear-events" class="btn btn-sm" type="button">Clear</button>
           </div>
         </div>
+        <div class="events-search-bar">
+          <input
+            id="input-event-search"
+            type="search"
+            placeholder="Search captured messages (SQLite FTS5)..."
+            autocomplete="off"
+          />
+          <button id="btn-clear-search" class="btn btn-sm hidden" type="button">Reset</button>
+        </div>
+        <div id="events-search-status" class="hint hidden"></div>
         <div id="events-list" class="list compact-list"></div>
       </section>
 

@@ -142,23 +142,31 @@ function buildClusterElement(cluster, clusterOpenState) {
  * @param {readonly UiEventItem[] | undefined} events
  * @param {readonly UiContactEntry[] | undefined} allowlist
  * @param {UiStore} store
+ * @param {string} [emptyText]
  */
-export function renderEvents(container, events, allowlist, store) {
+export function renderEvents(
+  container,
+  events,
+  allowlist,
+  store,
+  emptyText = EMPTY_EVENTS_TEXT,
+) {
   const list = events || [];
   const allowlistByJid = new Map((allowlist || []).map((c) => [c.jid, c]));
-  const sig = JSON.stringify(
-    list.map((e) => [
+  const sig = JSON.stringify({
+    emptyText,
+    items: list.map((e) => [
       e.id,
       allowlistByJid.get(e.contactJid)?.label || e.contactLabel,
     ]),
-  );
+  });
   if (!store.shouldRenderEvents(sig)) {
     return;
   }
 
   if (list.length === 0) {
     replaceContent(container, [
-      el("div", { className: "empty", text: EMPTY_EVENTS_TEXT }),
+      el("div", { className: "empty", text: emptyText }),
     ]);
     return;
   }

@@ -1,6 +1,7 @@
 import { resolveAllowedContact } from "./contact_match.ts";
 import { isIndividualJid } from "./jid.ts";
 import { isPlainObject, ownProp } from "./json.ts";
+import { validatePullFilterValues } from "./search_query.ts";
 import {
   MAX_MESSAGE_LENGTH,
   type AllowlistPolicy,
@@ -15,6 +16,7 @@ const ALLOWED_PULL_KEYS = new Set([
   "contacts",
   "since",
   "direction",
+  "query",
   "limit",
 ]);
 const ALLOWED_SEND_RECIPIENT_KEYS = [
@@ -65,57 +67,18 @@ function validatePullKeysAndFlags(
     if (!ALLOWED_PULL_KEYS.has(key)) {
       return denyVerdict(
         "INVALID_ARGS",
-        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, direction, limit.`,
+        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, direction, query, limit.`,
       );
     }
   }
   return null;
 }
 
-function validatePullSinceAndDirection(
+function validatePullFilters(
   obj: Record<string, unknown>,
 ): PullEventsVerdict | null {
-  const since = ownProp(obj, "since");
-  if (since !== undefined && since !== null) {
-    if (
-      typeof since !== "string" ||
-      !since.trim() ||
-      Number.isNaN(Date.parse(since))
-    ) {
-      return denyVerdict(
-        "INVALID_ARGS",
-        '"since" must be a valid ISO-8601 timestamp string.',
-      );
-    }
-  }
-  const direction = ownProp(obj, "direction");
-  if (
-    direction !== undefined &&
-    direction !== null &&
-    direction !== "incoming" &&
-    direction !== "outgoing"
-  ) {
-    return denyVerdict(
-      "INVALID_ARGS",
-      '"direction" must be "incoming" or "outgoing".',
-    );
-  }
-  return null;
-}
-
-function validatePullLimit(
-  obj: Record<string, unknown>,
-): PullEventsVerdict | null {
-  const limit = ownProp(obj, "limit");
-  if (limit === undefined || limit === null) return null;
-  const num = typeof limit === "boolean" ? Number.NaN : Number(limit);
-  if (!Number.isInteger(num) || num < 1 || num > 200) {
-    return denyVerdict(
-      "INVALID_ARGS",
-      '"limit" must be an integer between 1 and 200.',
-    );
-  }
-  return null;
+  const checked = validatePullFilterValues(obj);
+  return checked.ok ? null : denyVerdict("INVALID_ARGS", checked.error);
 }
 
 function collectPullTargets(
@@ -196,10 +159,7 @@ export function evaluatePullEvents(
       "pull_events arguments must be a JSON object.",
     );
   }
-  const err =
-    validatePullKeysAndFlags(args) ??
-    validatePullSinceAndDirection(args) ??
-    validatePullLimit(args);
+  const err = validatePullKeysAndFlags(args) ?? validatePullFilters(args);
   if (err) return err;
 
   const collected = collectPullTargets(args);

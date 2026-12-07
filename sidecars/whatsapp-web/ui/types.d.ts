@@ -106,6 +106,14 @@ interface UpsertContactResponse {
   verifiedOnWhatsApp?: boolean | null;
 }
 
+interface SearchEventsResponse {
+  ok?: boolean;
+  error?: string;
+  query?: string;
+  count?: number;
+  events?: UiEventItem[];
+}
+
 type DomChild = Node | string | number | null | undefined | false;
 
 interface DomElementOptions {
@@ -141,6 +149,9 @@ interface UiElements extends UiStatusElements {
   btnDisconnect: HTMLButtonElement;
   btnLogout: HTMLButtonElement;
   btnClearEvents: HTMLButtonElement;
+  inputEventSearch: HTMLInputElement;
+  btnClearSearch: HTMLButtonElement;
+  eventsSearchStatus: HTMLElement;
 }
 
 interface UiStoreOptions {

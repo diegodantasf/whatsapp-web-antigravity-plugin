@@ -11,7 +11,7 @@ import type {
   MessageDirection,
 } from "../../../shared/types.ts";
 import type { SqliteEventQuery } from "../contracts/engine_types.ts";
-import { buildFtsMatchQuery } from "./search_query.ts";
+import { buildFtsMatchQuery } from "../../../shared/search_query.ts";
 
 export type SqlParamValue = string | number | null;
 

@@ -29,6 +29,7 @@ export const HARD_DENY_PATTERNS: readonly string[] = [
   "/api/disconnect",
   "/api/logout",
   "/api/events/clear",
+  "/api/events/search",
   "/api/contacts/upsert",
   "/api/contacts/remove",
 ];

@@ -25,6 +25,7 @@ import type {
   PullEventsResult,
   SendMessageResult,
   SendMessageSocketResponse,
+  SqliteEventQuery,
 } from "../contracts/engine_types.ts";
 
 const DEFAULT_PULL_LIMIT = 50;
@@ -47,13 +48,45 @@ export interface MessageServiceDeps {
   hasEventId: (id: string) => boolean;
   hasActiveEventsForContact: (jid: string) => boolean;
   appendEvent: (event: CapturedEvent) => void;
-  getAllEvents: () => readonly CapturedEvent[];
+  queryEvents: (opts: SqliteEventQuery) => CapturedEvent[];
   recordAudit: (entry: AuditRecordInput) => boolean;
 }
 
 export interface MessageService {
   pullEvents(args?: Record<string, unknown>): PullEventsResult;
   sendMessage(args?: Record<string, unknown>): Promise<SendMessageResult>;
+}
+
+function queryEventsForPull(
+  queryEvents: MessageServiceDeps["queryEvents"],
+  allowedJids: ReadonlySet<string>,
+  args: Record<string, unknown>,
+): CapturedEvent[] {
+  const sinceMs =
+    typeof args.since === "string" && args.since
+      ? Date.parse(args.since)
+      : undefined;
+  const direction =
+    args.direction === "incoming" || args.direction === "outgoing"
+      ? args.direction
+      : undefined;
+  const query =
+    typeof args.query === "string" && args.query.trim()
+      ? args.query.trim()
+      : undefined;
+  const rawLimit = Number(args.limit);
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), MAX_PULL_LIMIT)
+      : DEFAULT_PULL_LIMIT;
+  return queryEvents({
+    allowedJids,
+    sinceMs,
+    direction,
+    query,
+    limit,
+    order: "asc",
+  });
 }
 
 function extractAuditTarget(
@@ -73,27 +106,6 @@ function extractAuditTarget(
     }
   }
   return null;
-}
-
-function filterEventsForPull(
-  allEvents: readonly CapturedEvent[],
-  allowedJids: ReadonlySet<string>,
-  args: Record<string, unknown>,
-): CapturedEvent[] {
-  let filtered = allEvents.filter((ev) => allowedJids.has(ev.contactJid));
-  if (typeof args.since === "string" && args.since) {
-    const sinceMs = Date.parse(args.since);
-    filtered = filtered.filter((ev) => Date.parse(ev.timestamp) >= sinceMs);
-  }
-  if (args.direction === "incoming" || args.direction === "outgoing") {
-    filtered = filtered.filter((ev) => ev.direction === args.direction);
-  }
-  const rawLimit = Number(args.limit);
-  const limit =
-    Number.isFinite(rawLimit) && rawLimit > 0
-      ? Math.min(Math.floor(rawLimit), MAX_PULL_LIMIT)
-      : DEFAULT_PULL_LIMIT;
-  return filtered.slice(-limit);
 }
 
 function pullEventsImpl(
@@ -148,8 +160,8 @@ function pullEventsImpl(
     }
   }
 
-  const result = filterEventsForPull(
-    deps.getAllEvents(),
+  const result = queryEventsForPull(
+    deps.queryEvents,
     new Set(verdict.contacts.map((c) => c.jid)),
     args,
   );

@@ -58,6 +58,13 @@ export const MCP_TOOLS: readonly McpToolSchema[] = [
           enum: ["incoming", "outgoing"],
           description: "Optional filter by message direction.",
         },
+        query: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description:
+            "Optional SQLite FTS5 full-text search query (accent-insensitive prefix matching across message text, contact label, and pushName) strictly scoped to allowPull-enabled 1:1 contacts.",
+        },
         limit: {
           type: "integer",
           minimum: 1,

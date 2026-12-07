@@ -1,6 +1,7 @@
 export const POLICY_VERSION = 1 as const;
 export const POLICY_MODE = "individual_only" as const;
 export const MAX_MESSAGE_LENGTH = 4096;
+export const MAX_SEARCH_QUERY_LENGTH = 200;
 export const DEFAULT_EVENT_TTL_DAYS = 14;
 export const DEFAULT_EVENT_TTL_MS =
   DEFAULT_EVENT_TTL_DAYS * 24 * 60 * 60 * 1000;

@@ -68,6 +68,7 @@ async function verifyAllStaticUiRoutes(uiPort: number): Promise<void> {
     assert.ok(body.length > 0, `UI asset ${route} should be non-empty`);
     if (route === "/") {
       assert.match(body, /WhatsApp Web/);
+      assert.match(body, /id="input-event-search"/);
       assert.match(body, /href="\/styles\.css"/);
       assert.match(body, /<script src="\/app\.js"><\/script>/);
       assert.doesNotMatch(body, /type="module"/i);
@@ -151,6 +152,26 @@ async function verifyAuthenticatedApiRoutes(
   const eveContact = getPropObject(strBoolJson, "contact");
   assert.equal(ownProp(eveContact, "allowPull"), false);
   assert.equal(ownProp(eveContact, "allowSend"), false);
+
+  const unauthSearch = await fetch(
+    `http://127.0.0.1:${uiPort}/api/events/search`,
+    { method: "POST" },
+  );
+  assert.equal(unauthSearch.status, 401);
+
+  const okSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
+    query: "hello",
+  });
+  assert.equal(okSearch.status, 200);
+  const searchJson = parseJsonObjectOrThrow(await okSearch.text());
+  assert.equal(ownProp(searchJson, "ok"), true);
+  assert.equal(ownProp(searchJson, "query"), "hello");
+  assert.equal(ownProp(searchJson, "count"), 0);
+
+  const badSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
+    query: 123,
+  });
+  assert.equal(badSearch.status, 400);
 }
 
 describe("SidecarApp UI Host (main.ts) — Modular Assets, CSP & Token Auth", () => {
@@ -179,7 +200,7 @@ describe("SidecarApp UI Host (main.ts) — Modular Assets, CSP & Token Auth", ()
 
       try {
         await waitForSidecarListening(sidecarProc, () => stderr);
-        assert.equal(UI_STATIC_MANIFEST.length, 15);
+        assert.equal(UI_STATIC_MANIFEST.length, 16);
         assert.equal(UI_SERVED_ROUTES.length, 3);
         await verifyAllStaticUiRoutes(uiPort);
         await verifyAuthenticatedApiRoutes(uiPort, uiToken);

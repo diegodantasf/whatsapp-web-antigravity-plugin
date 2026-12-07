@@ -212,6 +212,15 @@ export type PullEventsResult =
     }
   | { ok: false; statusCode: number; code: string; error: string };
 
+export type SearchEventsResult =
+  | {
+      ok: true;
+      query: string;
+      count: number;
+      events: CapturedEvent[];
+    }
+  | { ok: false; error: string };
+
 export type SendMessageResult =
   | {
       ok: true;
@@ -315,6 +324,7 @@ export interface SidecarEngine {
     options?: IngestMessageOptions,
   ): Promise<IngestMessageResult>;
   pullEvents(args?: Record<string, unknown>): PullEventsResult;
+  searchEvents(query?: unknown, limit?: unknown): SearchEventsResult;
   sendMessage(args?: Record<string, unknown>): Promise<SendMessageResult>;
   pruneExpiredEvents(options?: PruneExpiredEventsOptions): number;
   purgeContactEvents(jid: string): number;

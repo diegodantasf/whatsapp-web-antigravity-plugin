@@ -79,10 +79,16 @@ describe("Deterministic PreToolUse Hook — Pull, Send & Fail-Closed", () => {
       }
 
       const allSelectedRes = runPreToolHookViaHooksJson(
-        mcpCallPayload("whatsapp_pull_events", { limit: 10 }),
+        mcpCallPayload("whatsapp_pull_events", { limit: 10, query: "reunião" }),
         dataDir,
       );
       assert.equal(allSelectedRes.decision, "allow");
+
+      const badQueryRes = runPreToolHookViaHooksJson(
+        mcpCallPayload("whatsapp_pull_events", { query: "   " }),
+        dataDir,
+      );
+      assert.equal(badQueryRes.decision, "deny");
 
       const eagerPullRes = runPreToolHookViaHooksJson(
         toolCallPayload(

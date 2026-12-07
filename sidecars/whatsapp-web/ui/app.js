@@ -1,5 +1,6 @@
 import { postSidecarApi, toErrorMessage } from "./js/api.js";
 import { byId } from "./js/dom.js";
+import { createEventSearchController } from "./js/event_search.js";
 import { renderAllowlist } from "./js/render_allowlist.js";
 import { renderAudit } from "./js/render_audit.js";
 import { renderDiscovered } from "./js/render_discovered.js";
@@ -40,6 +41,9 @@ function collectElements() {
     btnDisconnect: byId("btn-disconnect", HTMLButtonElement),
     btnLogout: byId("btn-logout", HTMLButtonElement),
     btnClearEvents: byId("btn-clear-events", HTMLButtonElement),
+    inputEventSearch: byId("input-event-search", HTMLInputElement),
+    btnClearSearch: byId("btn-clear-search", HTMLButtonElement),
+    eventsSearchStatus: byId("events-search-status"),
   };
 }
 
@@ -210,9 +214,20 @@ function initApp() {
     setAlertMessage(els.formError, msg);
   const showFormInfo = (/** @type {string} */ msg) =>
     setAlertMessage(els.formInfo, msg);
+  /** @type {UiStatePayload | null} */
+  let latestState = null;
+  /** @type {UiStore | null} */
+  let storeRef = null;
+  const searchCtrl = createEventSearchController(
+    els,
+    () => storeRef,
+    () => latestState,
+    showFormError,
+  );
 
   const store = createUiStore({
     onState: (state, uiStore) => {
+      latestState = state;
       renderStatus(els, state);
       renderAllowlist(
         els.allowlistList,
@@ -227,12 +242,16 @@ function initApp() {
         uiStore,
         showFormError,
       );
-      renderEvents(
-        els.eventsList,
-        state.recentEvents,
-        state.allowlist,
-        uiStore,
-      );
+      if (searchCtrl.isActive()) {
+        searchCtrl.refreshActive();
+      } else {
+        renderEvents(
+          els.eventsList,
+          state.recentEvents,
+          state.allowlist,
+          uiStore,
+        );
+      }
       renderAudit(els.auditList, state.recentAudit);
     },
     onError: (msg) => {
@@ -242,6 +261,7 @@ function initApp() {
       );
     },
   });
+  storeRef = store;
 
   bindAddContactForm(els, store, showFormError, showFormInfo);
   bindActionButtons(els, store, showFormError);

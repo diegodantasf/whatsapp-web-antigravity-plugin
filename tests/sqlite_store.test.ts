@@ -10,12 +10,15 @@ import {
   SQLITE_DB_AAD,
 } from "../shared/crypto_envelope.ts";
 import { toCanonicalIndividualJid } from "../shared/jid.ts";
-import { DEFAULT_EVENT_TTL_MS, type CapturedEvent } from "../shared/types.ts";
+import {
+  DEFAULT_EVENT_TTL_MS,
+  MAX_SEARCH_QUERY_LENGTH,
+  type CapturedEvent,
+} from "../shared/types.ts";
 import {
   buildFtsMatchQuery,
-  MAX_SEARCH_QUERY_LENGTH,
   validateSearchQuery,
-} from "../sidecars/whatsapp-web/domain/search_query.ts";
+} from "../shared/search_query.ts";
 import { createAtRestKeyStore } from "../sidecars/whatsapp-web/infra/dpapi_key_store.ts";
 import { createEncryptedSqliteStore } from "../sidecars/whatsapp-web/infra/sqlite_store.ts";
 import { withTempDataDir } from "./test_helpers.ts";

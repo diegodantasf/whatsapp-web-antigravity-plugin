@@ -113,6 +113,7 @@ async function handlePullEvents(
   }
   const since = ownProp(args, "since");
   const direction = ownProp(args, "direction");
+  const query = ownProp(args, "query");
   const limit = ownProp(args, "limit");
   return callBridge(
     "POST",
@@ -121,6 +122,7 @@ async function handlePullEvents(
       contacts: verdict.contacts.map((contact) => contact.jid),
       ...(since !== undefined ? { since } : {}),
       ...(direction !== undefined ? { direction } : {}),
+      ...(query !== undefined ? { query } : {}),
       ...(limit !== undefined ? { limit } : {}),
     },
     overrideDataDir,

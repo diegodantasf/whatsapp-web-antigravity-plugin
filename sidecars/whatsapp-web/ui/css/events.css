@@ -1,3 +1,16 @@
+/* Captured events FTS5 search bar */
+.events-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.events-search-bar input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Per-contact clustered events */
 .contact-cluster {
   border: 1px solid var(--wa-border);

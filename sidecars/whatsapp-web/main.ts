@@ -52,13 +52,11 @@ function registerUiRoutes(
   }
 }
 
-function registerApiRoutes(
+function registerConnectionApiRoutes(
   app: SidecarAppInstance,
-  ResponseCtor: LoadedSidecarSdk["Response"],
+  jsonResponse: ReturnType<typeof createJsonResponder>,
   engine: SidecarEngine,
 ): void {
-  const jsonResponse = createJsonResponder(ResponseCtor);
-
   // All UI APIs use POST so SidecarApp enforces X-Sidecar-Token validation,
   // and all responses include Cache-Control: no-store + X-Content-Type-Options: nosniff.
   app.api("/api/state", () => jsonResponse(engine.getUiState()), "POST");
@@ -87,6 +85,13 @@ function registerApiRoutes(
     },
     "POST",
   );
+}
+
+function registerDataApiRoutes(
+  app: SidecarAppInstance,
+  jsonResponse: ReturnType<typeof createJsonResponder>,
+  engine: SidecarEngine,
+): void {
   app.api(
     "/api/contacts/upsert",
     async (data) => {
@@ -126,6 +131,31 @@ function registerApiRoutes(
     () => jsonResponse(engine.clearEvents()),
     "POST",
   );
+  app.api(
+    "/api/events/search",
+    (data) => {
+      if (data !== undefined && data !== null && !isPlainObject(data)) {
+        return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
+      }
+      const body = isPlainObject(data) ? data : {};
+      const res = engine.searchEvents(
+        ownProp(body, "query"),
+        ownProp(body, "limit"),
+      );
+      return jsonResponse(res, res.ok ? 200 : 400);
+    },
+    "POST",
+  );
+}
+
+function registerApiRoutes(
+  app: SidecarAppInstance,
+  ResponseCtor: LoadedSidecarSdk["Response"],
+  engine: SidecarEngine,
+): void {
+  const jsonResponse = createJsonResponder(ResponseCtor);
+  registerConnectionApiRoutes(app, jsonResponse, engine);
+  registerDataApiRoutes(app, jsonResponse, engine);
 }
 
 function registerProcessHandlers(

@@ -1,4 +1,6 @@
-export const MAX_SEARCH_QUERY_LENGTH = 200;
+import { ownProp } from "./json.ts";
+import { MAX_SEARCH_QUERY_LENGTH } from "./types.ts";
+
 const MAX_SEARCH_TOKENS = 12;
 
 // Forbidden BiDi overrides/isolates, ASCII C0/DEL (except space/tab), C1 controls, Unicode Tags
@@ -56,4 +58,52 @@ export function buildFtsMatchQuery(raw: string): string | null {
     }
   }
   return uniqueTokens.length > 0 ? uniqueTokens.join(" ") : null;
+}
+
+function validateSinceAndDirection(
+  obj: Record<string, unknown>,
+): string | null {
+  const since = ownProp(obj, "since");
+  if (
+    since !== undefined &&
+    since !== null &&
+    (typeof since !== "string" ||
+      !since.trim() ||
+      Number.isNaN(Date.parse(since)))
+  ) {
+    return '"since" must be a valid ISO-8601 timestamp string.';
+  }
+  const dir = ownProp(obj, "direction");
+  if (
+    dir !== undefined &&
+    dir !== null &&
+    dir !== "incoming" &&
+    dir !== "outgoing"
+  ) {
+    return '"direction" must be "incoming" or "outgoing".';
+  }
+  return null;
+}
+
+function validateLimitAndQuery(obj: Record<string, unknown>): string | null {
+  const limit = ownProp(obj, "limit");
+  if (limit !== undefined && limit !== null) {
+    const num = typeof limit === "boolean" ? Number.NaN : Number(limit);
+    if (!Number.isInteger(num) || num < 1 || num > 200) {
+      return '"limit" must be an integer between 1 and 200.';
+    }
+  }
+  const query = ownProp(obj, "query");
+  if (query !== undefined && query !== null) {
+    const checked = validateSearchQuery(query);
+    if (!checked.ok) return checked.error;
+  }
+  return null;
+}
+
+export function validatePullFilterValues(
+  obj: Record<string, unknown>,
+): { ok: true } | { ok: false; error: string } {
+  const err = validateSinceAndDirection(obj) ?? validateLimitAndQuery(obj);
+  return err ? { ok: false, error: err } : { ok: true };
 }

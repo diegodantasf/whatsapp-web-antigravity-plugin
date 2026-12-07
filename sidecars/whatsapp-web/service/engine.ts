@@ -31,6 +31,7 @@ import {
   createStateViewDeps,
 } from "./engine_state_view.ts";
 import { createLidRegistry } from "./lid_registry.ts";
+import { createEventSearchFn } from "./event_query_service.ts";
 import { ingestIncomingMessage } from "./message_ingest.ts";
 import {
   createMessageService,
@@ -241,7 +242,7 @@ function wireMessaging(
     hasEventId: eventStore.hasId,
     hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
     appendEvent: eventStore.appendEvent,
-    getAllEvents: eventStore.getAllEvents,
+    queryEvents: eventStore.queryEvents,
     recordAudit: eventStore.recordAudit,
   });
   return { messageService, ingestMessage };
@@ -308,6 +309,11 @@ export function createSidecarEngine(
     overrideDataDir,
   );
 
+  const searchEvents = createEventSearchFn({
+    overrideDataDir,
+    syncEventsForPull: () => eventStore.syncDiskAndMemory(FULL_SYNC_OPTS),
+    queryEvents: eventStore.queryEvents,
+  });
   const close = async (): Promise<void> => {
     if (pruneTimer) clearInterval(pruneTimer);
     pruneTimer = null;
@@ -324,6 +330,7 @@ export function createSidecarEngine(
     logout: session.logout,
     ingestMessage,
     pullEvents: messageService.pullEvents,
+    searchEvents,
     sendMessage: messageService.sendMessage,
     pruneExpiredEvents: eventStore.pruneExpired,
     purgeContactEvents: eventStore.purgeContact,
