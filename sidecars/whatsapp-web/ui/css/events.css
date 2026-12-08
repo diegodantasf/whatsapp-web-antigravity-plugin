@@ -1,35 +1,70 @@
-/* Captured events FTS5 search bar */
-.events-search-bar {
+/* Per-contact clustered events */
+.card-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.events-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
-.events-search-bar input {
-  flex: 1;
+.events-filter-input {
+  flex: 1 1 180px;
   min-width: 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--wa-border);
+  background: var(--wa-input-bg);
+  color: var(--wa-fg);
+  font-size: 12px;
 }
 
-/* Per-contact clustered events */
+.events-filter-input::placeholder {
+  color: var(--wa-placeholder);
+}
+
+#events-feedback {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+#backfill-status {
+  margin-bottom: 8px;
+}
+
+.events-viewport {
+  max-height: 480px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
 .contact-cluster {
+  flex-shrink: 0;
   border: 1px solid var(--wa-border);
   border-radius: 8px;
   background: var(--wa-fill);
-  overflow: hidden;
 }
 
 .cluster-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   padding: 8px 10px;
   cursor: pointer;
   list-style: none;
   background: var(--wa-surface);
   color: var(--wa-fg);
   border-bottom: 1px solid transparent;
+  border-radius: 7px;
   user-select: none;
 }
 
@@ -39,6 +74,7 @@
 
 .contact-cluster[open] > .cluster-summary {
   border-bottom-color: var(--wa-border-subtle);
+  border-radius: 7px 7px 0 0;
 }
 
 .cluster-summary:hover {
@@ -103,6 +139,14 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 0 0 7px 7px;
+}
+
+.cluster-messages > * {
+  flex-shrink: 0;
 }
 
 .event-row {
@@ -158,6 +202,7 @@
 .event-text {
   color: var(--wa-fg);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -186,6 +231,11 @@
 .media-preview audio {
   width: 100%;
   max-width: 320px;
+}
+
+.event-text-empty {
+  color: var(--wa-fg-muted);
+  font-style: italic;
 }
 
 .audit-reason {

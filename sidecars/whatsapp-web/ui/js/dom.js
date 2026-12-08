@@ -91,7 +91,11 @@ export function replaceContent(container, nodes) {
 export function fmtTime(iso) {
   if (!iso) return "";
   try {
-    return new Date(iso).toLocaleString();
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return String(iso);
+    }
+    return date.toLocaleString();
   } catch {
     return String(iso);
   }

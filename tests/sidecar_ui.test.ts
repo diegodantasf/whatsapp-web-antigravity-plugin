@@ -68,7 +68,7 @@ async function verifyAllStaticUiRoutes(uiPort: number): Promise<void> {
     assert.ok(body.length > 0, `UI asset ${route} should be non-empty`);
     if (route === "/") {
       assert.match(body, /WhatsApp Web/);
-      assert.match(body, /id="input-event-search"/);
+      assert.match(body, /id="events-filter"/);
       assert.match(body, /href="\/styles\.css"/);
       assert.match(body, /<script src="\/app\.js"><\/script>/);
       assert.doesNotMatch(body, /type="module"/i);
@@ -229,7 +229,7 @@ describe("SidecarApp UI Host (main.ts) — Modular Assets, CSP & Token Auth", ()
 
       try {
         await waitForSidecarListening(sidecarProc, () => stderr);
-        assert.equal(UI_STATIC_MANIFEST.length, 16);
+        assert.equal(UI_STATIC_MANIFEST.length, 17);
         assert.equal(UI_SERVED_ROUTES.length, 3);
         await verifyAllStaticUiRoutes(uiPort);
         await verifyAuthenticatedApiRoutes(uiPort, uiToken);

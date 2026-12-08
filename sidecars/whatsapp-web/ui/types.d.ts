@@ -184,12 +184,18 @@ interface UiStatusElements {
   allowlistCounts: HTMLElement;
   ttlBadge: HTMLElement;
   backfillStatus: HTMLElement;
+  btnSyncHistory: HTMLButtonElement;
+  btnClearEvents: HTMLButtonElement;
 }
 
 interface UiElements extends UiStatusElements {
   allowlistList: HTMLElement;
   discoveredCount: HTMLElement;
   discoveredList: HTMLElement;
+  eventsCount: HTMLElement;
+  eventsFilter: HTMLInputElement;
+  eventsFeedback: HTMLElement;
+  btnToggleClusters: HTMLButtonElement;
   eventsList: HTMLElement;
   auditList: HTMLElement;
   form: HTMLFormElement;
@@ -205,11 +211,6 @@ interface UiElements extends UiStatusElements {
   logoutConfirm: HTMLElement;
   btnLogoutConfirm: HTMLButtonElement;
   btnLogoutCancel: HTMLButtonElement;
-  btnSyncHistory: HTMLButtonElement;
-  btnClearEvents: HTMLButtonElement;
-  inputEventSearch: HTMLInputElement;
-  btnClearSearch: HTMLButtonElement;
-  eventsSearchStatus: HTMLElement;
 }
 
 interface UiStoreOptions {
@@ -219,12 +220,23 @@ interface UiStoreOptions {
 
 interface UiStore {
   readonly clusterOpenState: Map<string, boolean>;
+  readonly clusterScrollState: Map<string, number>;
+  getEventsFilter(): string;
+  setEventsFilter(query: string): void;
+  getLastState(): UiStatePayload | null;
   isMutating(): boolean;
   shouldRenderAllowlist(signature: string): boolean;
   shouldRenderEvents(signature: string): boolean;
   resetEventsSignature(): void;
   runMutation<T>(fn: () => Promise<T>): Promise<T>;
   refresh(force?: boolean): Promise<void>;
+}
+
+interface UiEventsRenderElements {
+  container: HTMLElement;
+  countEl: HTMLElement;
+  toggleBtn: HTMLButtonElement;
+  clearBtn: HTMLButtonElement;
 }
 
 interface ContactCluster {

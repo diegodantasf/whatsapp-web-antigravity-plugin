@@ -119,6 +119,14 @@ export function renderStatus(els, state) {
     els.ttlBadge.textContent = `${summary.eventTtlDays}-day TTL`;
   }
 
+  const backfillRunning = Boolean(summary.backfill?.running);
+  els.btnSyncHistory.textContent = backfillRunning
+    ? "Syncing..."
+    : "Sync 14d History";
+  if (backfillRunning) {
+    els.btnSyncHistory.disabled = true;
+  }
+
   const backfillText = formatBackfillLine(summary.backfill);
   if (backfillText) {
     els.backfillStatus.textContent = backfillText;

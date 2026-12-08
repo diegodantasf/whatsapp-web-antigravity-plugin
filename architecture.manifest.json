@@ -718,16 +718,23 @@
       "contextConeExempt": false
     },
     {
-      "path": "sidecars/whatsapp-web/ui/js/render_events.js",
+      "path": "sidecars/whatsapp-web/ui/js/events_model.js",
       "layer": "ui",
-      "responsibility": "Per-contact clustered event history renderer",
+      "responsibility": "Pure event grouping, filtering, signature, and count formatting helpers",
       "capabilities": [],
       "contextConeExempt": false
     },
     {
-      "path": "sidecars/whatsapp-web/ui/js/event_search.js",
+      "path": "sidecars/whatsapp-web/ui/js/render_events.js",
       "layer": "ui",
-      "responsibility": "Debounced SQLite FTS5 search bar controller for Captured Events UI",
+      "responsibility": "Per-contact clustered event history DOM renderer with scroll/state preservation",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/ui/js/events_controls.js",
+      "layer": "ui",
+      "responsibility": "Captured Events toolbar, filter, sync, clear, and persistent inline feedback handlers",
       "capabilities": [],
       "contextConeExempt": false
     },
@@ -959,6 +966,27 @@
       "path": "tests/sidecar_ui_e2e.test.ts",
       "layer": "test",
       "responsibility": "Sandboxed SafeContentFrame DOM E2E test for Reset & Re-Pair button flow against live main.ts",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/browser_cdp_harness.ts",
+      "layer": "test",
+      "responsibility": "Zero-dependency headless Chromium/Edge CDP harness for real-browser sidecar UI E2E tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/captured_events_fixtures.ts",
+      "layer": "test",
+      "responsibility": "Deterministic seed fixtures and DOM layout metrics helpers for Captured Events E2E",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/captured_events_ui_e2e.test.ts",
+      "layer": "test",
+      "responsibility": "Real-browser Chromium E2E tests for Captured Events layout, scrolling, quota, filter, and feedback",
       "capabilities": [],
       "contextConeExempt": false
     },

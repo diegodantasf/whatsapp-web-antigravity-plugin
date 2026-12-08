@@ -3,6 +3,9 @@ import { postSidecarApi, toErrorMessage } from "./api.js";
 /**
  * @typedef {object} StoreInternalState
  * @property {Map<string, boolean>} clusterOpenState
+ * @property {Map<string, number>} clusterScrollState
+ * @property {string} eventsFilter
+ * @property {UiStatePayload | null} lastState
  * @property {string} lastEventsSignature
  * @property {string} lastAllowlistSignature
  * @property {number} refreshSeq
@@ -39,6 +42,7 @@ async function runRefresh(ctx, force) {
       return;
     }
     if (ctx.storeRef) {
+      ctx.lastState = state;
       ctx.onState(state, ctx.storeRef);
     }
   } catch (err) {
@@ -81,6 +85,9 @@ export function createUiStore(options) {
   /** @type {StoreInternalState} */
   const ctx = {
     clusterOpenState: new Map(),
+    clusterScrollState: new Map(),
+    eventsFilter: "",
+    lastState: null,
     lastEventsSignature: "",
     lastAllowlistSignature: "",
     refreshSeq: 0,
@@ -96,6 +103,16 @@ export function createUiStore(options) {
   /** @type {UiStore} */
   const store = {
     clusterOpenState: ctx.clusterOpenState,
+    clusterScrollState: ctx.clusterScrollState,
+    getEventsFilter() {
+      return ctx.eventsFilter;
+    },
+    setEventsFilter(query) {
+      ctx.eventsFilter = query;
+    },
+    getLastState() {
+      return ctx.lastState;
+    },
     isMutating() {
       return ctx.pendingMutations > 0;
     },

@@ -1,91 +1,13 @@
 import { postSidecarApi, toErrorMessage } from "./api.js";
 import { el, fmtTime, replaceContent, textNode } from "./dom.js";
-
-const EMPTY_EVENTS_TEXT =
-  "No captured events yet. Messages from unselected contacts and groups are dropped before decryption and never stored.";
-
-/**
- * Extract numeric Unix seconds for sorting captured events.
- * @param {UiEventItem} ev
- * @returns {number}
- */
-function parseEventUnix(ev) {
-  return Number(ev.unixTs) || Date.parse(ev.timestamp || "") / 1000 || 0;
-}
-
-/**
- * Initialize a new contact event cluster from its first observed event.
- * @param {string} key
- * @param {UiEventItem} ev
- * @param {UiContactEntry | undefined} currentMeta
- * @returns {ContactCluster}
- */
-function createCluster(key, ev, currentMeta) {
-  const label = currentMeta?.label || ev.contactLabel || ev.contactPhone || key;
-  const phone = currentMeta?.phone || ev.contactPhone || "";
-  return {
-    key,
-    label,
-    phone,
-    latestTs: ev.timestamp || "",
-    latestUnix: parseEventUnix(ev),
-    events: [],
-  };
-}
-
-/**
- * Group captured events into per-contact clusters sorted by latest activity.
- * @param {readonly UiEventItem[]} list
- * @param {Map<string, UiContactEntry>} allowlistByJid
- * @returns {ContactCluster[]}
- */
-function groupEventsByContact(list, allowlistByJid) {
-  /** @type {Map<string, ContactCluster>} */
-  const clustersMap = new Map();
-
-  for (const ev of list) {
-    const key = ev.contactJid || ev.contactPhone || "unknown";
-    let cluster = clustersMap.get(key);
-    if (!cluster) {
-      cluster = createCluster(key, ev, allowlistByJid.get(key));
-      clustersMap.set(key, cluster);
-    }
-
-    cluster.events.push(ev);
-    const evUnix = parseEventUnix(ev);
-    if (evUnix >= cluster.latestUnix) {
-      cluster.latestUnix = evUnix;
-      if (ev.timestamp) {
-        cluster.latestTs = ev.timestamp;
-      }
-    }
-  }
-
-  const clusters = Array.from(clustersMap.values()).sort(
-    (a, b) => b.latestUnix - a.latestUnix,
-  );
-  for (const cluster of clusters) {
-    cluster.events.sort((a, b) => parseEventUnix(a) - parseEventUnix(b));
-  }
-  return clusters;
-}
-
-/**
- * Format a compact human-readable media summary string.
- * @param {UiEventMedia} media
- * @returns {string}
- */
-function formatMediaSummary(media) {
-  const parts = [media.mimeType];
-  if (media.fileName) parts.push(media.fileName);
-  if (media.width && media.height) parts.push(`${media.width}x${media.height}`);
-  if (media.durationSeconds) parts.push(`${media.durationSeconds}s`);
-  if (media.fileSizeBytes) {
-    const kb = Math.max(1, Math.round(media.fileSizeBytes / 1024));
-    parts.push(`${kb} KB`);
-  }
-  return parts.join(" \u2022 ");
-}
+import {
+  buildEventsSignature,
+  filterClustersByQuery,
+  formatEmptyEventsText,
+  formatEventsCountLabel,
+  formatMediaSummary,
+  groupEventsByContact,
+} from "./events_model.js";
 
 /**
  * Render decrypted binary media inside a preview host using safe DOM elements.
@@ -179,7 +101,11 @@ function buildEventRow(ev) {
     el("span", undefined, metaLeftChildren),
     el("span", { text: fmtTime(ev.timestamp) }),
   ]);
-  const body = el("div", { className: "event-text", text: ev.text || "" });
+  const hasText = Boolean(ev.text && ev.text.length > 0);
+  const body = el("div", {
+    className: hasText ? "event-text" : "event-text event-text-empty",
+    text: hasText ? ev.text : `(${ev.type || "media"} — no text)`,
+  });
   const mediaBar = buildMediaBar(ev);
   return el("div", { className: `event-row ${dirClass}` }, [
     meta,
@@ -189,18 +115,99 @@ function buildEventRow(ev) {
 }
 
 /**
+ * Find the `.cluster-messages` child element inside a cluster `<details>` node.
+ * @param {Element} clusterNode
+ * @returns {HTMLElement | null}
+ */
+function findClusterMessagesNode(clusterNode) {
+  for (const child of Array.from(clusterNode.children)) {
+    if (
+      child instanceof HTMLElement &&
+      child.classList.contains("cluster-messages")
+    ) {
+      return child;
+    }
+  }
+  return null;
+}
+
+/**
+ * Collect rendered contact cluster `<details>` nodes from the events container.
+ * @param {HTMLElement} container
+ * @returns {HTMLElement[]}
+ */
+function getRenderedClusters(container) {
+  /** @type {HTMLElement[]} */
+  const out = [];
+  for (const child of Array.from(container.children)) {
+    if (child instanceof HTMLElement && child.dataset.clusterKey) {
+      out.push(child);
+    }
+  }
+  return out;
+}
+
+/**
+ * Check whether a rendered cluster element is currently open.
+ * @param {HTMLElement} node
+ * @returns {boolean}
+ */
+function isClusterOpen(node) {
+  return "open" in node && typeof node.open === "boolean" && node.open;
+}
+
+/**
+ * Snapshot live cluster open/closed state and scroll positions before DOM updates.
+ * @param {HTMLElement} container
+ * @param {UiStore} store
+ * @returns {number}
+ */
+function snapshotEventsScrollState(container, store) {
+  const listScrollTop =
+    typeof container.scrollTop === "number" ? container.scrollTop : 0;
+  for (const child of getRenderedClusters(container)) {
+    const key = child.dataset.clusterKey;
+    if (!key) continue;
+    store.clusterOpenState.set(key, isClusterOpen(child));
+    const msgBox = findClusterMessagesNode(child);
+    if (msgBox && typeof msgBox.scrollTop === "number") {
+      store.clusterScrollState.set(key, msgBox.scrollTop);
+    }
+  }
+  return listScrollTop;
+}
+
+/**
+ * Sync the Expand All / Collapse All toggle button label and disabled state.
+ * @param {HTMLElement} container
+ * @param {HTMLButtonElement} toggleBtn
+ */
+function syncClusterToggleButton(container, toggleBtn) {
+  const clusters = getRenderedClusters(container);
+  toggleBtn.disabled = clusters.length === 0;
+  toggleBtn.textContent =
+    clusters.length === 0 || clusters.some(isClusterOpen)
+      ? "Collapse All"
+      : "Expand All";
+}
+
+/**
  * Render a collapsible per-contact event cluster while preserving open/closed state.
  * @param {ContactCluster} cluster
- * @param {Map<string, boolean>} clusterOpenState
- * @returns {HTMLDetailsElement}
+ * @param {HTMLElement} container
+ * @param {HTMLButtonElement} toggleBtn
+ * @param {UiStore} store
+ * @returns {{ details: HTMLDetailsElement; msgList: HTMLDivElement }}
  */
-function buildClusterElement(cluster, clusterOpenState) {
+function buildClusterElement(cluster, container, toggleBtn, store) {
   const details = el("details", { className: "contact-cluster" });
-  details.open = clusterOpenState.has(cluster.key)
-    ? Boolean(clusterOpenState.get(cluster.key))
+  details.dataset.clusterKey = cluster.key;
+  details.open = store.clusterOpenState.has(cluster.key)
+    ? Boolean(store.clusterOpenState.get(cluster.key))
     : true;
   details.addEventListener("toggle", () => {
-    clusterOpenState.set(cluster.key, details.open);
+    store.clusterOpenState.set(cluster.key, details.open);
+    syncClusterToggleButton(container, toggleBtn);
   });
 
   const countLabel =
@@ -223,49 +230,119 @@ function buildClusterElement(cluster, clusterOpenState) {
     { className: "cluster-messages" },
     cluster.events.map(buildEventRow),
   );
+  msgList.addEventListener("scroll", () => {
+    if (typeof msgList.scrollTop === "number") {
+      store.clusterScrollState.set(cluster.key, msgList.scrollTop);
+    }
+  });
 
   details.append(summary, msgList);
-  return details;
+  return { details, msgList };
 }
 
 /**
- * Render per-contact clustered events, skipping unchanged snapshots to prevent DOM churn.
+ * Toggle all currently displayed contact clusters between expanded and collapsed states.
  * @param {HTMLElement} container
+ * @param {HTMLButtonElement} toggleBtn
+ * @param {UiStore} store
+ */
+export function toggleAllEventClusters(container, toggleBtn, store) {
+  const clusters = getRenderedClusters(container);
+  if (clusters.length === 0) return;
+  const nextOpen = !clusters.some(isClusterOpen);
+  for (const node of clusters) {
+    const key = node.dataset.clusterKey;
+    if (key) store.clusterOpenState.set(key, nextOpen);
+    if ("open" in node && typeof node.open === "boolean") {
+      node.open = nextOpen;
+    }
+  }
+  syncClusterToggleButton(container, toggleBtn);
+}
+
+/**
+ * Mount rendered cluster nodes and restore saved outer and per-cluster scroll positions.
+ * @param {UiEventsRenderElements} els
+ * @param {readonly ContactCluster[]} clusters
+ * @param {number} prevListScroll
+ * @param {UiStore} store
+ */
+function mountEventClusters(els, clusters, prevListScroll, store) {
+  const built = clusters.map((cluster) => ({
+    key: cluster.key,
+    ...buildClusterElement(cluster, els.container, els.toggleBtn, store),
+  }));
+  replaceContent(
+    els.container,
+    built.map((item) => item.details),
+  );
+  if (typeof els.container.scrollTop === "number") {
+    els.container.scrollTop = prevListScroll;
+  }
+  for (const item of built) {
+    const saved = store.clusterScrollState.get(item.key);
+    if (
+      typeof saved === "number" &&
+      typeof item.msgList.scrollTop === "number"
+    ) {
+      item.msgList.scrollTop = saved;
+    }
+  }
+  syncClusterToggleButton(els.container, els.toggleBtn);
+}
+
+/**
+ * Render per-contact clustered events, preserving scroll position and open/closed state.
+ * @param {UiEventsRenderElements} els
  * @param {readonly UiEventItem[] | undefined} events
  * @param {readonly UiContactEntry[] | undefined} allowlist
+ * @param {number} bufferedEventsCount
  * @param {UiStore} store
- * @param {string} [emptyText]
  */
 export function renderEvents(
-  container,
+  els,
   events,
   allowlist,
+  bufferedEventsCount,
   store,
-  emptyText = EMPTY_EVENTS_TEXT,
 ) {
   const list = events || [];
+  const totalBuffered = Math.max(Number(bufferedEventsCount) || 0, list.length);
+  const filterQuery = store.getEventsFilter();
   const allowlistByJid = new Map((allowlist || []).map((c) => [c.jid, c]));
-  const sig = JSON.stringify({
-    emptyText,
-    items: list.map((e) => [
-      e.id,
-      allowlistByJid.get(e.contactJid)?.label || e.contactLabel,
-    ]),
-  });
-  if (!store.shouldRenderEvents(sig)) {
-    return;
-  }
-
-  if (list.length === 0) {
-    replaceContent(container, [
-      el("div", { className: "empty", text: emptyText }),
-    ]);
-    return;
-  }
-
-  const clusters = groupEventsByContact(list, allowlistByJid);
-  const nodes = clusters.map((cluster) =>
-    buildClusterElement(cluster, store.clusterOpenState),
+  const sig = buildEventsSignature(
+    list,
+    allowlistByJid,
+    totalBuffered,
+    filterQuery,
   );
-  replaceContent(container, nodes);
+  els.clearBtn.disabled = totalBuffered === 0;
+  if (!store.shouldRenderEvents(sig)) return;
+
+  const prevListScroll = snapshotEventsScrollState(els.container, store);
+  const allClusters = groupEventsByContact(list, allowlistByJid);
+  const filteredClusters = filterClustersByQuery(allClusters, filterQuery);
+  const shownCount = filteredClusters.reduce(
+    (sum, cluster) => sum + cluster.events.length,
+    0,
+  );
+  els.countEl.textContent = formatEventsCountLabel(
+    shownCount,
+    list.length,
+    totalBuffered,
+    filterQuery.trim().length > 0,
+  );
+
+  if (list.length === 0 || filteredClusters.length === 0) {
+    replaceContent(els.container, [
+      el("div", {
+        className: "empty",
+        text: formatEmptyEventsText(list.length, filterQuery),
+      }),
+    ]);
+    syncClusterToggleButton(els.container, els.toggleBtn);
+    return;
+  }
+
+  mountEventClusters(els, filteredClusters, prevListScroll, store);
 }

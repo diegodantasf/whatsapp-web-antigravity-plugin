@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { describe, it } from "node:test";
@@ -135,7 +135,8 @@ async function exerciseResetAndRepairFlow(
 
   assert.equal(confirmBar.classList.contains("hidden"), true);
   assert.equal(ui.getModalBlockedCount(), 0);
-  assert.equal(readFileSync(join(dataDir, "events.jsonl"), "utf-8").trim(), "");
+  assert.equal(existsSync(join(dataDir, "events.jsonl")), false);
+  assert.equal(existsSync(join(dataDir, "whatsapp.db.enc")), true);
   const reloaded = loadAllowlist(dataDir);
   assert.equal(reloaded.ok, true);
   if (reloaded.ok) {

@@ -1,6 +1,6 @@
 import { postSidecarApi, toErrorMessage } from "./js/api.js";
 import { byId } from "./js/dom.js";
-import { createEventSearchController } from "./js/event_search.js";
+import { bindEventsControls } from "./js/events_controls.js";
 import { renderAllowlist } from "./js/render_allowlist.js";
 import { renderAudit } from "./js/render_audit.js";
 import { renderDiscovered } from "./js/render_discovered.js";
@@ -25,6 +25,10 @@ function collectElements() {
     discoveredCount: byId("discovered-count"),
     discoveredList: byId("discovered-list"),
     ttlBadge: byId("ttl-badge"),
+    eventsCount: byId("events-count"),
+    eventsFilter: byId("events-filter", HTMLInputElement),
+    eventsFeedback: byId("events-feedback"),
+    btnToggleClusters: byId("btn-toggle-clusters", HTMLButtonElement),
     backfillStatus: byId("backfill-status"),
     eventsList: byId("events-list"),
     auditList: byId("audit-list"),
@@ -43,9 +47,6 @@ function collectElements() {
     btnLogoutCancel: byId("btn-logout-cancel", HTMLButtonElement),
     btnSyncHistory: byId("btn-sync-history", HTMLButtonElement),
     btnClearEvents: byId("btn-clear-events", HTMLButtonElement),
-    inputEventSearch: byId("input-event-search", HTMLInputElement),
-    btnClearSearch: byId("btn-clear-search", HTMLButtonElement),
-    eventsSearchStatus: byId("events-search-status"),
   };
 }
 
@@ -192,7 +193,28 @@ function bindLogoutConfirmation(els, store, showConnError) {
 }
 
 /**
- * Bind connection lifecycle and event-clearing buttons.
+ * Re-render the Captured Events card from a state snapshot.
+ * @param {UiElements} els
+ * @param {UiStatePayload} state
+ * @param {UiStore} store
+ */
+function renderEventsSection(els, state, store) {
+  renderEvents(
+    {
+      container: els.eventsList,
+      countEl: els.eventsCount,
+      toggleBtn: els.btnToggleClusters,
+      clearBtn: els.btnClearEvents,
+    },
+    state.recentEvents,
+    state.allowlist,
+    state.summary?.bufferedEventsCount || 0,
+    store,
+  );
+}
+
+/**
+ * Bind connection lifecycle and Captured Events action controls.
  * @param {UiElements} els
  * @param {UiStore} store
  * @param {(msg: string) => void} showConnError
@@ -205,7 +227,6 @@ function bindActionButtons(els, store, showConnError) {
       showConnError,
     );
   });
-
   els.btnDisconnect.addEventListener("click", () => {
     runButtonMutation(
       els.btnDisconnect,
@@ -213,32 +234,8 @@ function bindActionButtons(els, store, showConnError) {
       showConnError,
     );
   });
-
   bindLogoutConfirmation(els, store, showConnError);
-
-  els.btnSyncHistory.addEventListener("click", () => {
-    runButtonMutation(
-      els.btnSyncHistory,
-      async () => {
-        store.resetEventsSignature();
-        await store.runMutation(() =>
-          postSidecarApi("/api/history/backfill", {}),
-        );
-      },
-      showConnError,
-    );
-  });
-
-  els.btnClearEvents.addEventListener("click", () => {
-    runButtonMutation(
-      els.btnClearEvents,
-      () => {
-        store.resetEventsSignature();
-        return store.runMutation(() => postSidecarApi("/api/events/clear"));
-      },
-      showConnError,
-    );
-  });
+  bindEventsControls(els, store);
 }
 
 /**
@@ -251,20 +248,9 @@ function initApp() {
     setAlertMessage(els.formError, msg);
   const showFormInfo = (/** @type {string} */ msg) =>
     setAlertMessage(els.formInfo, msg);
-  /** @type {UiStatePayload | null} */
-  let latestState = null;
-  /** @type {UiStore | null} */
-  let storeRef = null;
-  const searchCtrl = createEventSearchController(
-    els,
-    () => storeRef,
-    () => latestState,
-    showFormError,
-  );
 
   const store = createUiStore({
     onState: (state, uiStore) => {
-      latestState = state;
       renderStatus(els, state);
       renderAllowlist(
         els.allowlistList,
@@ -279,16 +265,7 @@ function initApp() {
         uiStore,
         showFormError,
       );
-      if (searchCtrl.isActive()) {
-        searchCtrl.refreshActive();
-      } else {
-        renderEvents(
-          els.eventsList,
-          state.recentEvents,
-          state.allowlist,
-          uiStore,
-        );
-      }
+      renderEventsSection(els, state, uiStore);
       renderAudit(els.auditList, state.recentAudit);
     },
     onError: (msg) => {
@@ -298,7 +275,6 @@ function initApp() {
       );
     },
   });
-  storeRef = store;
 
   const showConnError = (/** @type {string} */ msg) =>
     setAlertMessage(els.errorBanner, msg);

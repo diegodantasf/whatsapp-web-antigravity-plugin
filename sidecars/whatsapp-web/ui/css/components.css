@@ -58,6 +58,15 @@
   background: var(--wa-hover);
 }
 
+.btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  background: transparent;
+}
+
 .btn-primary {
   background: var(--wa-accent);
   border-color: var(--wa-accent);
@@ -209,6 +218,10 @@
 .compact-list {
   max-height: 360px;
   overflow-y: auto;
+}
+
+.compact-list > * {
+  flex-shrink: 0;
 }
 
 .item-row {

@@ -17,7 +17,53 @@ import {
   type BridgeServerController,
 } from "../infra/bridge_server.ts";
 
-const RECENT_UI_EVENTS_LIMIT = 50;
+const MAX_UI_EVENTS_PER_CONTACT = 40;
+const MAX_UI_EVENTS_TOTAL = 200;
+
+function selectRecentUiEvents(
+  allEvents: readonly CapturedEvent[],
+  pullAllowedJids: ReadonlySet<string>,
+): CapturedEvent[] {
+  const byContact = new Map<string, CapturedEvent[]>();
+  for (const ev of allEvents) {
+    if (!pullAllowedJids.has(ev.contactJid)) continue;
+    let bucket = byContact.get(ev.contactJid);
+    if (!bucket) {
+      bucket = [];
+      byContact.set(ev.contactJid, bucket);
+    }
+    bucket.push(ev);
+  }
+  const groups = Array.from(byContact.values()).sort((a, b) => {
+    const aLast = a[a.length - 1]?.unixTs ?? 0;
+    const bLast = b[b.length - 1]?.unixTs ?? 0;
+    return bLast - aLast;
+  });
+  const selected: CapturedEvent[] = [];
+  if (groups.length === 0) return selected;
+  const fairCap = Math.max(
+    1,
+    Math.min(
+      MAX_UI_EVENTS_PER_CONTACT,
+      Math.floor(MAX_UI_EVENTS_TOTAL / groups.length),
+    ),
+  );
+  const leftovers: CapturedEvent[] = [];
+  for (const group of groups) {
+    const capped = group.slice(-MAX_UI_EVENTS_PER_CONTACT);
+    const guaranteed = capped.slice(-fairCap);
+    selected.push(...guaranteed);
+    const extra = capped.slice(0, capped.length - guaranteed.length);
+    leftovers.push(...extra);
+  }
+  const remaining = MAX_UI_EVENTS_TOTAL - selected.length;
+  if (remaining > 0 && leftovers.length > 0) {
+    leftovers.sort((a, b) => b.unixTs - a.unixTs);
+    selected.push(...leftovers.slice(0, remaining));
+  }
+  selected.sort((a, b) => b.unixTs - a.unixTs);
+  return selected;
+}
 
 export interface EngineStateViewDeps {
   readonly eventTtlDays: number;
@@ -126,11 +172,10 @@ function buildUiState(deps: EngineStateViewDeps): UiState {
     allowlistContacts.filter((c) => c.allowPull).map((c) => c.jid),
   );
   const discovered = deps.listUnselectedDiscovered(allowedJids, 100);
-  const recentEvents = deps
-    .getAllEvents()
-    .filter((ev) => pullAllowedJids.has(ev.contactJid))
-    .slice(-RECENT_UI_EVENTS_LIMIT)
-    .reverse();
+  const recentEvents = selectRecentUiEvents(
+    deps.getAllEvents(),
+    pullAllowedJids,
+  );
   const recentAudit = deps.readRecentAudit().reverse();
 
   return {

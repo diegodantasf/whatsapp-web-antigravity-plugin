@@ -110,27 +110,31 @@
         </details>
       </section>
 
-      <section class="card">
+      <section class="card" id="events-card">
         <div class="card-head">
-          <h2>Captured Events (Pull-Allowed Only)</h2>
+          <div class="card-title-row">
+            <h2>Captured Events (Pull-Allowed Only)</h2>
+            <span id="events-count" class="muted"></span>
+          </div>
           <div class="btn-row btn-row-center">
             <span id="ttl-badge" class="badge badge-muted">14-day TTL</span>
             <button id="btn-sync-history" class="btn btn-sm" type="button">Sync 14d History</button>
             <button id="btn-clear-events" class="btn btn-sm" type="button">Clear</button>
           </div>
         </div>
-        <div id="backfill-status" class="meta-line hidden"></div>
-        <div class="events-search-bar">
+        <div class="events-toolbar">
           <input
-            id="input-event-search"
+            id="events-filter"
+            class="events-filter-input"
             type="search"
-            placeholder="Search captured messages (SQLite FTS5)..."
+            placeholder="Filter by contact, phone, or message..."
             autocomplete="off"
           />
-          <button id="btn-clear-search" class="btn btn-sm hidden" type="button">Reset</button>
+          <button id="btn-toggle-clusters" class="btn btn-sm" type="button">Collapse All</button>
         </div>
-        <div id="events-search-status" class="hint hidden"></div>
-        <div id="events-list" class="list compact-list"></div>
+        <div id="events-feedback" class="alert hidden"></div>
+        <div id="backfill-status" class="meta-line hidden"></div>
+        <div id="events-list" class="list events-viewport"></div>
       </section>
 
       <section class="card">
