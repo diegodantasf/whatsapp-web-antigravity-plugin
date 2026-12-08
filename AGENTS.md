@@ -41,9 +41,10 @@ test      -> contracts, domain, fsm, infra, service, entrypoint, tooling, test
 
 ## Entrypoints & Key Modules
 
-- **PreToolUse Guard:** `hooks/pre_tool_guard.cmd` -> `hooks/pre_tool_guard.ts` -> `hooks/pre_tool_evaluator.ts` (`evaluatePreToolUse()`)
+- **PreToolUse Guard:** `hooks/pre_tool_guard.cmd` -> `hooks/pre_tool_guard.ts` -> `hooks/pre_tool_evaluator.ts` (`evaluatePreToolUse()`, respects `shared/plugin_state.ts` disabled deferral)
 - **MCP Stdio Server:** `mcp_config.json` -> `mcp/server.ts` -> `mcp/tool_handler.ts` (`handleToolCall()`)
 - **Sidecar Host & Engine:** `sidecars/whatsapp-web/sidecar.json` -> `sidecars/whatsapp-web/main.ts` -> `sidecars/whatsapp-web/service/engine.ts` (`createSidecarEngine()`)
+- **Encrypted SQLite & FTS5 Store:** `sidecars/whatsapp-web/infra/sqlite_store.ts` (`createEncryptedSqliteStore()`) + `sidecars/whatsapp-web/infra/dpapi_key_store.ts` (whole-DB AES-256-GCM + DPAPI `whatsapp.db.enc` with `events_fts` and `event_media` BLOBs)
 - **Browser Native ESM UI:** `sidecars/whatsapp-web/ui/index.html` + `sidecars/whatsapp-web/ui/app.js` (preloaded by `sidecars/whatsapp-web/infra/ui_assets.ts`)
 - **Deterministic Verifier:** `tools/verify.ts` (`runVerification()`), `tools/check_format.ts` (`FMT-001`), `tools/verify_fsms.ts` (`verifyAllFsms()`)
 - **Git Commit Gate:** `.git/hooks/pre-commit` auto-formats staged `.ts`/`.js`/`.css` files with pure default Prettier, re-stages them, and gates commits on `tools/verify.ts`.
@@ -61,5 +62,6 @@ test      -> contracts, domain, fsm, infra, service, entrypoint, tooling, test
 - `shared/jid.ts` & `shared/policy_eval.ts`: sole modules permitted to cast branded trust types (`CanonicalIndividualJid`, `CanonicalLidJid`, `SanitizedLabel`, `ValidatedOutgoingText`).
 - `shared/allowlist_write.ts` (`saveAllowlist()`): restricted sink; `hooks/` and `mcp/` have zero transitive import path to allowlist writes.
 - `shared/types.ts` (`assertNever()`): must unconditionally throw; required in `default:` of FSM union switches.
+- `sidecars/whatsapp-web/infra/sqlite_store.ts`: sole `node:sqlite` boundary; stores events, FTS5 indexes, discovered contacts, and media BLOBs encrypted in `whatsapp.db.enc`.
 - `sidecars/whatsapp-web/infra/baileys_socket.ts`: sole `baileys` / `pino` adapter and `sendMessage` sink.
 - Modularity budgets (measured AFTER default Prettier): `<= 500` LOC hard (`<= 350` warn), `<= 80` LOC/fn, CC `<= 15`, zero barrels/`export *`, zero `export default`, zero cycles, zero `any`/`as unknown as`/empty `catch {}`/UI XSS sinks.

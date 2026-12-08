@@ -105,7 +105,7 @@
     "INV-SEC-004": "Fail-closed guard on corrupt allowlist, malformed input, unknown tools, and anti-bypass file/shell/MCP paths",
     "INV-SEC-005": "Strict 14-day TTL & immediate purge on revoke/remove/logout",
     "INV-SEC-006": "Loopback-only bridge & X-Sidecar-Token fail-closed UI isolation with zero DOM XSS sinks",
-    "INV-SEC-007": "Events, discovered contacts, and audit logs encrypted at rest via AES-256-GCM / X25519 sealed boxes under Windows DPAPI CurrentUser key"
+    "INV-SEC-007": "Events, FTS5 search indexes, media BLOBs, and discovered contacts stored in node:sqlite (whatsapp.db.enc) encrypted whole-DB via AES-256-GCM under Windows DPAPI CurrentUser key; audit logs sealed via X25519"
   },
   "modules": [
     {

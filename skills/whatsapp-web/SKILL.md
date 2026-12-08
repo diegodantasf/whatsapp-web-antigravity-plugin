@@ -28,8 +28,9 @@ guard (`hooks.json`), MCP server, and sidecar engine.
    `PreToolUse` hook deterministically returns `force_ask` on every
    `whatsapp_send_message` call (ignoring Turbo / Always-Allow cache).
 4. **No direct bypasses**: Never read or edit `allowlist.json`, `bridge.json`,
-   `events.jsonl`, or `auth/` directly via file tools or `run_command`; the
-   `PreToolUse` hook hard-denies those operations.
+   `whatsapp.db.enc`, `events.jsonl`, `audit.jsonl`, `store.key`, or `auth/`
+   directly via file tools or `run_command`; the `PreToolUse` hook hard-denies
+   those operations even if the plugin is disabled.
 
 ## Workflow
 
@@ -53,7 +54,13 @@ Call `whatsapp_pull_events` with:
 - `contacts`: array of selected 1:1 contacts, OR
 - omit both to pull across all currently `allowPull`-enabled 1:1 contacts.
 - Optional filters: `since` (ISO-8601), `direction` (`"incoming"` or `"outgoing"`),
-  `limit` (1–200, default 50).
+  `type` (e.g. `"text"`, `"media"`, `"image"`, `"video"`, `"gif"`, `"video_note"`,
+  `"audio"`, `"voice_note"`, `"document"`, `"sticker"`, `"location"`, `"poll"`),
+  `query` (fast accent-insensitive SQLite FTS5 search across text, captions,
+  filenames, MIME types, and contact labels), and `limit` (1–200, default 50).
+- For any returned media event where `media.hasBinary` is `true`, call
+  `whatsapp_get_media` with `{ "eventId": "<id>" }` to retrieve the decrypted
+  attachment metadata + base64 payload (and native MCP image block for `image/*`).
 
 If a requested contact is unlisted, a group, or does not have `allowPull: true`,
 `PreToolUse` deterministically denies the call. Tell the user to enable **Pull**
