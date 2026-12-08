@@ -58,6 +58,7 @@ function registerConnectionApiRoutes(
   app: SidecarAppInstance,
   jsonResponse: JsonResponder,
   engine: SidecarEngine,
+  skipConnect: boolean,
 ): void {
   // All UI APIs use POST so SidecarApp enforces X-Sidecar-Token validation,
   // and all responses include Cache-Control: no-store + X-Content-Type-Options: nosniff.
@@ -82,7 +83,9 @@ function registerConnectionApiRoutes(
     "/api/logout",
     async () => {
       await engine.logout();
-      await engine.connect();
+      if (!skipConnect) {
+        await engine.connect();
+      }
       return jsonResponse({ ok: true, summary: engine.getStatusSummary() });
     },
     "POST",
@@ -183,9 +186,10 @@ function registerApiRoutes(
   app: SidecarAppInstance,
   ResponseCtor: LoadedSidecarSdk["Response"],
   engine: SidecarEngine,
+  skipConnect: boolean,
 ): void {
   const jsonResponse = createJsonResponder(ResponseCtor);
-  registerConnectionApiRoutes(app, jsonResponse, engine);
+  registerConnectionApiRoutes(app, jsonResponse, engine, skipConnect);
   registerContactRoutes(app, jsonResponse, engine);
   registerEventAndHistoryRoutes(app, jsonResponse, engine);
 }
@@ -242,7 +246,7 @@ async function startSidecar(): Promise<void> {
 
   const app = new SidecarApp();
   registerUiRoutes(app, Response, uiAssets);
-  registerApiRoutes(app, Response, engine);
+  registerApiRoutes(app, Response, engine, config.skipConnect);
   await app.run();
 
   if (!config.skipConnect) {

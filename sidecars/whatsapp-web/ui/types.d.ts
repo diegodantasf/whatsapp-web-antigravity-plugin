@@ -202,6 +202,9 @@ interface UiElements extends UiStatusElements {
   btnConnect: HTMLButtonElement;
   btnDisconnect: HTMLButtonElement;
   btnLogout: HTMLButtonElement;
+  logoutConfirm: HTMLElement;
+  btnLogoutConfirm: HTMLButtonElement;
+  btnLogoutCancel: HTMLButtonElement;
   btnSyncHistory: HTMLButtonElement;
   btnClearEvents: HTMLButtonElement;
   inputEventSearch: HTMLInputElement;

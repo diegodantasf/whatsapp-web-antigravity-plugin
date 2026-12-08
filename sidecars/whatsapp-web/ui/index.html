@@ -34,6 +34,18 @@
           </div>
         </div>
         <div id="account-info" class="meta-line"></div>
+        <div id="logout-confirm" class="confirm-bar hidden">
+          <span class="confirm-text">
+            Reset &amp; Re-Pair will log out WhatsApp Web, clear cached events and session LIDs
+            (your selected allowlist is preserved), and generate a new QR code.
+          </span>
+          <div class="btn-row">
+            <button id="btn-logout-confirm" class="btn btn-sm btn-danger" type="button">
+              Confirm Reset &amp; Re-Pair
+            </button>
+            <button id="btn-logout-cancel" class="btn btn-sm" type="button">Cancel</button>
+          </div>
+        </div>
         <div id="error-banner" class="alert alert-error hidden"></div>
         <div id="qr-container" class="qr-box hidden">
           <img id="qr-image" alt="WhatsApp Web QR Code" />

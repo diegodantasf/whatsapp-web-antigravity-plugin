@@ -110,6 +110,22 @@
   color: var(--wa-ok-fg);
 }
 
+.confirm-bar {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--wa-err-border);
+  background: var(--wa-err-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-text {
+  font-size: 12px;
+  color: var(--wa-fg);
+}
+
 .qr-box {
   margin-top: 10px;
   display: flex;

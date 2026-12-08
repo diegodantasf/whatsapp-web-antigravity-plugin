@@ -9,9 +9,6 @@ import { renderStatus } from "./js/render_status.js";
 import { createUiStore } from "./js/store.js";
 import { initThemeSync } from "./js/theme.js";
 
-const LOGOUT_CONFIRM_TEXT =
-  "Reset & Re-Pair will log out WhatsApp Web, clear cached events and session LIDs, and generate a new QR code. Continue?";
-
 /**
  * Resolve and validate all static DOM elements declared in index.html.
  * @returns {UiElements}
@@ -41,6 +38,9 @@ function collectElements() {
     btnConnect: byId("btn-connect", HTMLButtonElement),
     btnDisconnect: byId("btn-disconnect", HTMLButtonElement),
     btnLogout: byId("btn-logout", HTMLButtonElement),
+    logoutConfirm: byId("logout-confirm"),
+    btnLogoutConfirm: byId("btn-logout-confirm", HTMLButtonElement),
+    btnLogoutCancel: byId("btn-logout-cancel", HTMLButtonElement),
     btnSyncHistory: byId("btn-sync-history", HTMLButtonElement),
     btnClearEvents: byId("btn-clear-events", HTMLButtonElement),
     inputEventSearch: byId("input-event-search", HTMLInputElement),
@@ -159,17 +159,50 @@ function runButtonMutation(btn, action, showError) {
 }
 
 /**
+ * Bind inline Reset & Re-Pair confirmation controls (sandbox-safe, no window.confirm).
+ * @param {UiElements} els
+ * @param {UiStore} store
+ * @param {(msg: string) => void} showConnError
+ */
+function bindLogoutConfirmation(els, store, showConnError) {
+  els.btnLogout.addEventListener("click", () => {
+    els.logoutConfirm.classList.toggle("hidden");
+  });
+
+  els.btnLogoutCancel.addEventListener("click", () => {
+    els.logoutConfirm.classList.add("hidden");
+  });
+
+  els.btnLogoutConfirm.addEventListener("click", () => {
+    els.logoutConfirm.classList.add("hidden");
+    els.btnLogout.disabled = true;
+    runButtonMutation(
+      els.btnLogoutConfirm,
+      async () => {
+        try {
+          store.resetEventsSignature();
+          await store.runMutation(() => postSidecarApi("/api/logout"));
+        } finally {
+          els.btnLogout.disabled = false;
+        }
+      },
+      showConnError,
+    );
+  });
+}
+
+/**
  * Bind connection lifecycle and event-clearing buttons.
  * @param {UiElements} els
  * @param {UiStore} store
- * @param {(msg: string) => void} showFormError
+ * @param {(msg: string) => void} showConnError
  */
-function bindActionButtons(els, store, showFormError) {
+function bindActionButtons(els, store, showConnError) {
   els.btnConnect.addEventListener("click", () => {
     runButtonMutation(
       els.btnConnect,
       () => store.runMutation(() => postSidecarApi("/api/connect")),
-      showFormError,
+      showConnError,
     );
   });
 
@@ -177,22 +210,11 @@ function bindActionButtons(els, store, showFormError) {
     runButtonMutation(
       els.btnDisconnect,
       () => store.runMutation(() => postSidecarApi("/api/disconnect")),
-      showFormError,
+      showConnError,
     );
   });
 
-  els.btnLogout.addEventListener("click", () => {
-    runButtonMutation(
-      els.btnLogout,
-      async () => {
-        if (!window.confirm(LOGOUT_CONFIRM_TEXT)) {
-          return;
-        }
-        await store.runMutation(() => postSidecarApi("/api/logout"));
-      },
-      showFormError,
-    );
-  });
+  bindLogoutConfirmation(els, store, showConnError);
 
   els.btnSyncHistory.addEventListener("click", () => {
     runButtonMutation(
@@ -203,7 +225,7 @@ function bindActionButtons(els, store, showFormError) {
           postSidecarApi("/api/history/backfill", {}),
         );
       },
-      showFormError,
+      showConnError,
     );
   });
 
@@ -214,7 +236,7 @@ function bindActionButtons(els, store, showFormError) {
         store.resetEventsSignature();
         return store.runMutation(() => postSidecarApi("/api/events/clear"));
       },
-      showFormError,
+      showConnError,
     );
   });
 }
@@ -278,8 +300,10 @@ function initApp() {
   });
   storeRef = store;
 
+  const showConnError = (/** @type {string} */ msg) =>
+    setAlertMessage(els.errorBanner, msg);
   bindAddContactForm(els, store, showFormError, showFormInfo);
-  bindActionButtons(els, store, showFormError);
+  bindActionButtons(els, store, showConnError);
 
   void store.refresh(true);
   window.setInterval(() => {

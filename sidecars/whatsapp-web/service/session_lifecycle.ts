@@ -24,6 +24,7 @@ import {
 
 const RECONNECT_BASE_DELAY_MS = 2000;
 const RECONNECT_MAX_DELAY_MS = 30000;
+const LOGOUT_SOCKET_TIMEOUT_MS = 4000;
 const LOGGED_OUT_MESSAGE =
   'Session logged out from phone. Click "Reset & Re-Pair" to scan a new QR code.';
 
@@ -229,17 +230,30 @@ async function connectWithEvent(
   );
 }
 
+async function logoutSocketBounded(socket: WhatsAppSocketPort): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      socket.logout(),
+      new Promise<void>((resolveTimeout) => {
+        timer = setTimeout(resolveTimeout, LOGOUT_SOCKET_TIMEOUT_MS);
+        if (typeof timer.unref === "function") timer.unref();
+      }),
+    ]);
+  } catch {
+    socket.end();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function logoutImpl(state: SessionState): Promise<{ ok: true }> {
   state.manualDisconnect = true;
   applyConnectionStep(state, "LOGOUT_REQUEST", undefined);
   const oldSock = state.pendingLogoutSocket;
   state.pendingLogoutSocket = null;
   if (oldSock) {
-    try {
-      await oldSock.logout();
-    } catch {
-      oldSock.end();
-    }
+    await logoutSocketBounded(oldSock);
     try {
       oldSock.end();
     } catch {

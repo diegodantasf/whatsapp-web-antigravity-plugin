@@ -82,6 +82,7 @@ async function verifyAllStaticUiRoutes(uiPort: number): Promise<void> {
       assert.match(body, /\.contact-cluster/);
     } else if (route === "/app.js") {
       assert.doesNotMatch(body, /^\s*(?:import|export)\s+/m);
+      assert.doesNotMatch(body, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
       const parsed = new Script(body, { filename: "assembled-app.js" });
       assert.ok(parsed);
     }
@@ -192,6 +193,14 @@ async function verifyAuthenticatedApiRoutes(
   assert.equal(ownProp(eveContact, "allowPull"), false);
   assert.equal(ownProp(eveContact, "allowSend"), false);
   await verifySearchAndBackfillRoutes(uiPort, uiToken);
+
+  const unauthLogout = await fetch(`http://127.0.0.1:${uiPort}/api/logout`, {
+    method: "POST",
+  });
+  assert.equal(unauthLogout.status, 401);
+
+  const authLogout = await postUiApi(uiPort, uiToken, "/api/logout", {});
+  assert.equal(authLogout.status, 200);
 }
 
 describe("SidecarApp UI Host (main.ts) — Modular Assets, CSP & Token Auth", () => {
