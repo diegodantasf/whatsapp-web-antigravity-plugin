@@ -9,10 +9,8 @@ import type {
   CanonicalLidJid,
   ContactEntry,
 } from "../../../shared/types.ts";
-import type {
-  OnWhatsAppResultItem,
-  UpsertContactInput,
-} from "../contracts/engine_types.ts";
+import type { OnWhatsAppResultItem } from "../contracts/socket_types.ts";
+import type { UpsertContactInput } from "../contracts/storage_types.ts";
 import {
   buildPhoneLookupCandidates,
   selectCanonicalWhatsAppHit,

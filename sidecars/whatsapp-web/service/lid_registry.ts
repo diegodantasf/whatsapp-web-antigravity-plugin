@@ -14,7 +14,7 @@ import type {
   BaileysIncomingMessage,
   RecordLidMappingOptions,
   SocketUserInfo,
-} from "../contracts/engine_types.ts";
+} from "../contracts/socket_types.ts";
 import {
   resolveMessageCandidates,
   type MessageCandidateResolution,

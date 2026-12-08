@@ -1,10 +1,6 @@
-import { randomBytes } from "node:crypto";
 import { saveAllowlist } from "../../../shared/allowlist_write.ts";
 import { ensureDataDirs } from "../../../shared/fs_write.ts";
 import type {
-  BaileysIncomingMessage,
-  IngestMessageOptions,
-  IngestMessageResult,
   SidecarEngine,
   SidecarEngineOptions,
   StatusSummary,
@@ -12,11 +8,10 @@ import type {
 import {
   createBaileysSocket,
   extractDisconnectStatusCode,
+  isAllowedHistorySync,
   isLoggedOutDisconnect,
-  isPushNameHistorySync,
   sendSocketTextMessage,
 } from "../infra/baileys_socket.ts";
-import { createBridgeServer } from "../infra/bridge_server.ts";
 import { createAtRestKeyStore } from "../infra/dpapi_key_store.ts";
 import { createDiscoveredStore } from "../infra/discovered_store.ts";
 import { createEventStore } from "../infra/event_store.ts";
@@ -26,14 +21,22 @@ import {
   type ContactManager,
 } from "./contact_manager.ts";
 import {
+  buildSidecarEngineFacade,
   buildStatusSummary,
-  buildUiState,
   createStateViewDeps,
+  initializeEngineRuntime,
 } from "./engine_state_view.ts";
+import {
+  createHistoryBackfillService,
+  type HistoryBackfillService,
+} from "./history_backfill.ts";
 import { createLidRegistry } from "./lid_registry.ts";
 import { createEventQueryHelpers } from "./event_query_service.ts";
 import { ingestIncomingMessage } from "./message_ingest.ts";
-import { createMessageService } from "./message_service.ts";
+import {
+  createMessageService,
+  type MessageService,
+} from "./message_service.ts";
 import type { SessionLifecycle } from "./session_events.ts";
 import { createSessionLifecycle } from "./session_lifecycle.ts";
 
@@ -44,10 +47,7 @@ const FULL_SYNC_OPTS = {
   enforceAllowlist: true,
 } as const;
 
-type IngestFn = (
-  waMsg: BaileysIncomingMessage | null | undefined,
-  options?: IngestMessageOptions,
-) => Promise<IngestMessageResult>;
+type IngestFn = SidecarEngine["ingestMessage"];
 
 interface EngineStores {
   sqliteStore: ReturnType<typeof createEncryptedSqliteStore>;
@@ -56,13 +56,15 @@ interface EngineStores {
   discoveredStore: ReturnType<typeof createDiscoveredStore>;
   session: SessionLifecycle;
   setIngestFn: (fn: IngestFn) => void;
+  setBackfill: (svc: HistoryBackfillService) => void;
 }
 
 function wireSession(
   paths: SidecarEngine["paths"],
   options: SidecarEngineOptions,
-  stores: Omit<EngineStores, "session" | "setIngestFn">,
+  stores: Omit<EngineStores, "session" | "setIngestFn" | "setBackfill">,
   getIngest: () => IngestFn | null,
+  getBackfill: () => HistoryBackfillService | null,
   rotateAtRestKeys: () => void,
 ): SessionLifecycle {
   const { lidRegistry: lr, eventStore: es, discoveredStore: ds } = stores;
@@ -71,7 +73,7 @@ function wireSession(
     overrideDataDir: options.dataDir,
     disableAutoReconnect: Boolean(options.disableAutoReconnect),
     createSocket: createBaileysSocket,
-    isPushNameHistorySync,
+    isAllowedHistorySync,
     isLoggedOutDisconnect,
     extractDisconnectStatusCode,
     sendSocketText: sendSocketTextMessage,
@@ -86,10 +88,11 @@ function wireSession(
     clearDiscovered: ds.clear,
     clearEventsBestEffort: es.clearAllBestEffort,
     rotateAtRestKeys,
-    ingestMessage: async (msg, opts) => {
-      const ingest = getIngest();
-      return ingest ? await ingest(msg, opts) : undefined;
-    },
+    ingestMessage: async (msg, opts) => await getIngest()?.(msg, opts),
+    onHistorySyncPayload: async (payload) =>
+      await getBackfill()?.handleHistorySyncPayload(payload),
+    onConnectionReady: () => getBackfill()?.scheduleAutoBackfill(),
+    onSessionReset: () => getBackfill()?.resetSession(),
   });
 }
 
@@ -98,9 +101,9 @@ function wireStoresAndSession(
   options: SidecarEngineOptions,
   nowFn: () => number,
 ): EngineStores {
-  const overrideDataDir = options.dataDir;
   let sessionRef: SessionLifecycle | null = null;
   let ingestRef: IngestFn | null = null;
+  let backfillRef: HistoryBackfillService | null = null;
   let discoveredRef: ReturnType<typeof createDiscoveredStore> | null = null;
   const cipher = createAtRestKeyStore({
     storeKeyPath: paths.storeKeyPath,
@@ -110,33 +113,30 @@ function wireStoresAndSession(
   const sqliteStore = createEncryptedSqliteStore({
     dbPath: paths.dbPath,
     cipher,
+    maxEvents: options.maxEvents,
   });
-
   const lidRegistry = createLidRegistry({
-    overrideDataDir,
+    overrideDataDir: options.dataDir,
     initialOwnJids: options.ownJids,
     nowFn,
     lookupLidForPn: async (pnJid) =>
       options.getLidForPnFn
         ? await options.getLidForPnFn(pnJid)
-        : sessionRef
-          ? await sessionRef.lookupLidForPn(pnJid)
-          : null,
+        : ((await sessionRef?.lookupLidForPn(pnJid)) ?? null),
     lookupPnForLid: async (lidJid) =>
-      sessionRef ? await sessionRef.lookupPnForLid(lidJid) : null,
+      (await sessionRef?.lookupPnForLid(lidJid)) ?? null,
     getConnectEpoch: () => sessionRef?.getConnectEpoch() ?? 0,
   });
-
   const eventStore = createEventStore({
     paths,
     sqliteStore,
-    overrideDataDir,
+    overrideDataDir: options.dataDir,
     eventTtlMs: options.eventTtlMs,
+    maxEvents: options.maxEvents,
     nowFn,
     cipher,
     onPruneDiscovered: (nowMs) => discoveredRef?.pruneExpired(nowMs),
   });
-
   const discoveredStore = createDiscoveredStore({
     filePath: paths.discoveredContactsPath,
     eventTtlMs: eventStore.eventTtlMs,
@@ -149,35 +149,40 @@ function wireStoresAndSession(
       lidRegistry.recordLidMapping(pn, lid, { persistAllowlist: false }),
   });
   discoveredRef = discoveredStore;
-
   const base = { sqliteStore, lidRegistry, eventStore, discoveredStore };
   const session = wireSession(
     paths,
     options,
     base,
     () => ingestRef,
+    () => backfillRef,
     () => {
       cipher.rotateKeys();
       sqliteStore.resetEncryptedDb();
     },
   );
   sessionRef = session;
-  return { ...base, session, setIngestFn: (fn) => void (ingestRef = fn) };
+  return {
+    ...base,
+    session,
+    setIngestFn: (fn) => void (ingestRef = fn),
+    setBackfill: (svc) => void (backfillRef = svc),
+  };
 }
 
 function wireContacts(
   stores: EngineStores,
   options: SidecarEngineOptions,
   nowFn: () => number,
+  getBackfill: () => HistoryBackfillService | null,
 ): ContactManager {
   const { lidRegistry, eventStore, discoveredStore, session } = stores;
-  const customOnWhatsAppFn = options.onWhatsAppFn ?? null;
   return createContactManager({
     overrideDataDir: options.dataDir,
     nowFn,
     queryOnWhatsApp: (...nums) =>
-      customOnWhatsAppFn
-        ? customOnWhatsAppFn(...nums)
+      options.onWhatsAppFn
+        ? options.onWhatsAppFn(...nums)
         : session.queryOnWhatsApp(...nums),
     resolveLidForPn: lidRegistry.resolveLidForPn,
     getMappedLid: lidRegistry.getMappedLid,
@@ -190,24 +195,20 @@ function wireContacts(
       return hit?.name || hit?.pushName || "";
     },
     recordAudit: eventStore.recordAudit,
+    onContactPullEnabled: (jid) => getBackfill()?.scheduleAutoBackfill(jid),
+    onContactPullRevoked: (jid) => getBackfill()?.clearContactStatus(jid),
   });
 }
 
-function wireMessaging(
+function wireIngestAndBackfill(
   stores: EngineStores,
   contacts: ContactManager,
   options: SidecarEngineOptions,
   nowFn: () => number,
-) {
+  pruneMemoryEvents: () => void,
+): { ingestMessage: IngestFn; backfill: HistoryBackfillService } {
   const { lidRegistry, eventStore, discoveredStore, session } = stores;
-  const customSendFn = options.sendFn ?? null;
-  const pruneMemoryEvents = (): void => {
-    eventStore.pruneExpired({ checkDisk: false });
-  };
-  const syncForPull = (): void => {
-    eventStore.syncDiskAndMemory(FULL_SYNC_OPTS);
-  };
-
+  let backfillRef: HistoryBackfillService | null = null;
   const ingestMessage: IngestFn = (waMsg, opts) =>
     ingestIncomingMessage(
       {
@@ -222,129 +223,122 @@ function wireMessaging(
         hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
         appendEvent: eventStore.appendEvent,
         downloadMedia: options.downloadMediaFn,
+        onAnchorAvailable: (jid) => backfillRef?.notifyAnchorAvailable(jid),
       },
       waMsg,
       opts,
     );
   stores.setIngestFn(ingestMessage);
+  const backfill = createHistoryBackfillService({
+    eventTtlMs: eventStore.eventTtlMs,
+    nowFn,
+    pageDelayMs: options.backfillPageDelayMs,
+    pageTimeoutMs: options.backfillPageTimeoutMs,
+    disableAutoBackfill: options.disableAutoBackfill,
+    loadAllowlist: contacts.loadSnapshot,
+    isConnected: () => Boolean(options.fetchHistoryFn) || session.isConnected(),
+    getConnectEpoch: session.getConnectEpoch,
+    getMappedLid: lidRegistry.getMappedLid,
+    getMappedPn: lidRegistry.getMappedPn,
+    getOldestAnchorEvent: eventStore.getOldestAnchorEvent,
+    ingestMessage,
+    fetchMessageHistory: (count, key, tsSec) =>
+      options.fetchHistoryFn
+        ? options.fetchHistoryFn(count, key, tsSec)
+        : session.fetchMessageHistory(count, key, tsSec),
+    recordAudit: eventStore.recordAudit,
+  });
+  backfillRef = backfill;
+  stores.setBackfill(backfill);
+  return { ingestMessage, backfill };
+}
 
-  const messageService = createMessageService({
+function wireMessaging(
+  stores: EngineStores,
+  contacts: ContactManager,
+  options: SidecarEngineOptions,
+  nowFn: () => number,
+) {
+  const { eventStore, session } = stores;
+  const pruneMemoryEvents = () => eventStore.pruneExpired({ checkDisk: false });
+  const syncForPull = () => eventStore.syncDiskAndMemory(FULL_SYNC_OPTS);
+  const { ingestMessage, backfill } = wireIngestAndBackfill(
+    stores,
+    contacts,
+    options,
+    nowFn,
+    () => void pruneMemoryEvents(),
+  );
+  const messageService: MessageService = createMessageService({
     overrideDataDir: options.dataDir,
     eventTtlMs: eventStore.eventTtlMs,
     eventTtlDays: eventStore.eventTtlDays,
     nowFn,
     getAccountMe: session.getAccountMe,
     getPublicStatus: session.getPublicStatus,
-    canSendNow: () => Boolean(customSendFn) || session.isConnected(),
+    canSendNow: () => Boolean(options.sendFn) || session.isConnected(),
     sendText: (jid, text) =>
-      customSendFn ? customSendFn(jid, text) : session.sendText(jid, text),
-    syncEventsForPull: syncForPull,
-    pruneMemoryEvents,
+      options.sendFn ? options.sendFn(jid, text) : session.sendText(jid, text),
+    syncEventsForPull: () => void syncForPull(),
+    pruneMemoryEvents: () => void pruneMemoryEvents(),
     hasEventId: eventStore.hasId,
     hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
     appendEvent: eventStore.appendEvent,
     queryEvents: eventStore.queryEvents,
     recordAudit: eventStore.recordAudit,
+    onAnchorAvailable: (jid) => backfill.notifyAnchorAvailable(jid),
   });
   const queries = createEventQueryHelpers({
     overrideDataDir: options.dataDir,
-    syncEventsForPull: syncForPull,
+    syncEventsForPull: () => void syncForPull(),
     queryEvents: eventStore.queryEvents,
     getEventMedia: eventStore.getEventMedia,
     recordAudit: eventStore.recordAudit,
   });
-  return { messageService, ingestMessage, ...queries };
-}
-
-function initializeEngineState(
-  stores: EngineStores,
-  contacts: ContactManager,
-  overrideDataDir: string | undefined,
-): ReturnType<typeof setInterval> {
-  const initialAllowlist = contacts.loadSnapshot();
-  if (initialAllowlist.ok && !initialAllowlist.exists) {
-    saveAllowlist({ contacts: [] }, overrideDataDir);
-  }
-  stores.lidRegistry.seedFromAllowlist();
-  stores.discoveredStore.loadFromDisk();
-  stores.eventStore.syncDiskAndMemory(FULL_SYNC_OPTS);
-  stores.lidRegistry.refreshPullAllowlistCache(true);
-
-  const pruneTimer = setInterval(
-    () => stores.eventStore.syncDiskAndMemory(FULL_SYNC_OPTS),
-    PRUNE_INTERVAL_MS,
-  );
-  if (typeof pruneTimer.unref === "function") pruneTimer.unref();
-  return pruneTimer;
+  return { messageService, ingestMessage, backfill, ...queries };
 }
 
 export function createSidecarEngine(
   options: SidecarEngineOptions = {},
 ): SidecarEngine {
-  const overrideDataDir = options.dataDir;
-  const paths = ensureDataDirs(overrideDataDir);
+  const paths = ensureDataDirs(options.dataDir);
   const nowFn = typeof options.nowFn === "function" ? options.nowFn : Date.now;
   const stores = wireStoresAndSession(paths, options, nowFn);
   const { lidRegistry, eventStore, discoveredStore, session } = stores;
-  const contacts = wireContacts(stores, options, nowFn);
-  const { messageService, ingestMessage, searchEvents, getEventMedia } =
-    wireMessaging(stores, contacts, options, nowFn);
+  let backfillRef: HistoryBackfillService | null = null;
+  const contacts = wireContacts(stores, options, nowFn, () => backfillRef);
+  const msg = wireMessaging(stores, contacts, options, nowFn);
+  backfillRef = msg.backfill;
   const viewDeps = createStateViewDeps({
     eventStore,
     discoveredStore,
     session,
     loadAllowlistSnapshot: contacts.loadSnapshot,
     hasCustomSendFn: Boolean(options.sendFn),
+    getBackfillSummary: msg.backfill.getSummary,
   });
   const getStatusSummary = (): StatusSummary => buildStatusSummary(viewDeps);
-  const bridge = createBridgeServer({
-    bridgePath: paths.bridgePath,
-    bridgeToken: randomBytes(32).toString("hex"),
-    handlers: {
-      getStatusSummary,
-      listAllowedContacts: contacts.listAllowedContacts,
-      pullEvents: messageService.pullEvents,
-      getEventMedia,
-      sendMessage: messageService.sendMessage,
-    },
+  const clearPruneTimer = initializeEngineRuntime({
+    loadAllowlistSnapshot: contacts.loadSnapshot,
+    createEmptyAllowlist: () =>
+      saveAllowlist({ contacts: [] }, options.dataDir),
+    seedLids: lidRegistry.seedFromAllowlist,
+    loadDiscovered: discoveredStore.loadFromDisk,
+    runFullSync: () => eventStore.syncDiskAndMemory(FULL_SYNC_OPTS),
+    refreshAllowlistCache: lidRegistry.refreshPullAllowlistCache,
+    pruneIntervalMs: PRUNE_INTERVAL_MS,
   });
-  let pruneTimer: ReturnType<typeof setInterval> | null = initializeEngineState(
-    stores,
-    contacts,
-    overrideDataDir,
-  );
-  const close = async (): Promise<void> => {
-    if (pruneTimer) clearInterval(pruneTimer);
-    pruneTimer = null;
-    discoveredStore.close();
-    stores.sqliteStore.close();
-    session.disconnect();
-    await bridge.close();
-  };
-
-  return {
+  return buildSidecarEngineFacade({
+    ...msg,
     paths,
-    connect: session.connect,
-    disconnect: session.disconnect,
-    logout: session.logout,
-    ingestMessage,
-    pullEvents: messageService.pullEvents,
-    getEventMedia,
-    searchEvents,
-    sendMessage: messageService.sendMessage,
-    pruneExpiredEvents: eventStore.pruneExpired,
-    purgeContactEvents: eventStore.purgeContact,
-    recordLidMapping: lidRegistry.recordLidMapping,
-    shouldIgnoreJid: lidRegistry.shouldIgnoreJid,
-    shouldSyncHistoryMessage: session.shouldSyncHistoryMessage,
-    listAllowedContacts: contacts.listAllowedContacts,
+    session,
+    eventStore,
+    lidRegistry,
+    contacts,
+    discoveredStore,
+    sqliteStore: stores.sqliteStore,
+    viewDeps,
     getStatusSummary,
-    getUiState: () => buildUiState(viewDeps),
-    upsertContact: contacts.upsertContact,
-    removeContact: contacts.removeContact,
-    clearEvents: eventStore.clearAllWithAudit,
-    startBridgeServer: bridge.start,
-    close,
-    getBridgeInfo: bridge.getInfo,
-  };
+    clearPruneTimer,
+  });
 }

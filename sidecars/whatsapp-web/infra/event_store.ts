@@ -17,16 +17,20 @@ import {
   type PluginPaths,
   type StoredMediaPayload,
 } from "../../../shared/types.ts";
-import type { PruneExpiredEventsOptions } from "../contracts/engine_types.ts";
 import type {
   EncryptedSqliteStore,
+  PruneExpiredEventsOptions,
   SaveMediaBlobInput,
   SqliteEventQuery,
 } from "../contracts/storage_types.ts";
-import { filterValidEvents, isFreshAuditEntry } from "../domain/event_codec.ts";
+import {
+  filterValidEvents,
+  findOldestAnchorEvent,
+  isFreshAuditEntry,
+} from "../domain/event_codec.ts";
 import type { AtRestCipher, UnwrapOutcome } from "./dpapi_key_store.ts";
 
-const MAX_STORED_EVENTS = 1000;
+const DEFAULT_MAX_EVENTS = 5000;
 const MAX_AUDIT_RETURN = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -35,6 +39,7 @@ export interface EventStoreDeps {
   sqliteStore: EncryptedSqliteStore;
   overrideDataDir?: string;
   eventTtlMs?: number;
+  maxEvents?: number;
   nowFn: () => number;
   cipher?: AtRestCipher;
   onPruneDiscovered?: (nowMs: number) => void;
@@ -54,6 +59,7 @@ export interface EventStore {
   purgeContact(jid: string): number;
   hasId(id: string): boolean;
   hasActiveEventsForContact(jid: string): boolean;
+  getOldestAnchorEvent(jid: string): CapturedEvent | null;
   appendEvent(event: CapturedEvent, mediaBlob?: SaveMediaBlobInput): void;
   clearAllWithAudit(): { ok: true };
   clearAllBestEffort(): boolean;
@@ -71,6 +77,7 @@ interface EventStoreState {
   readonly overrideDataDir: string | undefined;
   readonly eventTtlMs: number;
   readonly eventTtlDays: number;
+  readonly maxEvents: number;
   readonly nowFn: () => number;
   readonly cipher: AtRestCipher | undefined;
   readonly onPruneDiscovered: ((nowMs: number) => void) | undefined;
@@ -159,7 +166,7 @@ function migrateLegacyEventsJsonl(
     null,
   );
   const trimmed =
-    kept.length > MAX_STORED_EVENTS ? kept.slice(-MAX_STORED_EVENTS) : kept;
+    kept.length > state.maxEvents ? kept.slice(-state.maxEvents) : kept;
   if (trimmed.length > 0) {
     state.sqliteStore.upsertEventsBatch(trimmed);
   } else if (!pathExists(state.paths.dbPath)) {
@@ -186,39 +193,39 @@ function syncDiskAndMemoryImpl(
     nowMs,
     eventTtlMs: state.eventTtlMs,
     allowedJids: pullAllowedPns,
-    maxEvents: MAX_STORED_EVENTS,
+    maxEvents: state.maxEvents,
   });
   if (!pathExists(state.paths.dbPath)) {
     state.sqliteStore.persist();
   }
-  if (state.onPruneDiscovered) state.onPruneDiscovered(nowMs);
+  state.onPruneDiscovered?.(nowMs);
   if (opts.pruneAudit) pruneExpiredAudit(state, nowMs);
   return removed;
 }
 
-export function createEventStore(deps: EventStoreDeps): EventStore {
-  const eventTtlMs =
-    typeof deps.eventTtlMs === "number" &&
-    Number.isFinite(deps.eventTtlMs) &&
-    deps.eventTtlMs > 0
-      ? deps.eventTtlMs
-      : DEFAULT_EVENT_TTL_MS;
-  const eventTtlDays = Math.max(1, Math.round(eventTtlMs / DAY_MS));
+function positiveOrDefault(raw: number | undefined, fallback: number): number {
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0
+    ? Math.floor(raw)
+    : fallback;
+}
 
+export function createEventStore(deps: EventStoreDeps): EventStore {
+  const eventTtlMs = positiveOrDefault(deps.eventTtlMs, DEFAULT_EVENT_TTL_MS);
   const state: EventStoreState = {
     paths: deps.paths,
     sqliteStore: deps.sqliteStore,
     overrideDataDir: deps.overrideDataDir,
     eventTtlMs,
-    eventTtlDays,
+    eventTtlDays: Math.max(1, Math.round(eventTtlMs / DAY_MS)),
+    maxEvents: positiveOrDefault(deps.maxEvents, DEFAULT_MAX_EVENTS),
     nowFn: deps.nowFn,
     cipher: deps.cipher,
     onPruneDiscovered: deps.onPruneDiscovered,
   };
 
   return {
-    eventTtlMs,
-    eventTtlDays,
+    eventTtlMs: state.eventTtlMs,
+    eventTtlDays: state.eventTtlDays,
     syncDiskAndMemory: (opts) => syncDiskAndMemoryImpl(state, opts),
     pruneExpired: (opts = {}) =>
       syncDiskAndMemoryImpl(state, {
@@ -230,6 +237,15 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
     hasId: (id) => state.sqliteStore.hasEventId(id),
     hasActiveEventsForContact: (jid) =>
       state.sqliteStore.hasEventsForContact(jid),
+    getOldestAnchorEvent: (jid) => {
+      const norm = normalizeJid(jid);
+      if (!norm) return null;
+      const rows = state.sqliteStore.queryEvents({
+        allowedJids: new Set([norm]),
+        order: "asc",
+      });
+      return findOldestAnchorEvent(rows, norm);
+    },
     appendEvent: (event, mediaBlob) =>
       state.sqliteStore.upsertEvent(event, mediaBlob),
     clearAllWithAudit: () => {

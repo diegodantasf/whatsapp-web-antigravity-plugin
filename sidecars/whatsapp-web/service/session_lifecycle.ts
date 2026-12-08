@@ -3,7 +3,7 @@ import { saveAllowlist } from "../../../shared/allowlist_write.ts";
 import { resetDirectory } from "../../../shared/fs_write.ts";
 import { stepFsm } from "../../../shared/fsm_core.ts";
 import { assertNever, errorMessage } from "../../../shared/types.ts";
-import type { WhatsAppSocketPort } from "../contracts/engine_types.ts";
+import type { WhatsAppSocketPort } from "../contracts/socket_types.ts";
 import {
   CONNECTION_FSM,
   toPublicConnectionStatus,
@@ -40,6 +40,7 @@ function wipeAuthAndSessionState(state: SessionState): void {
   state.deps.clearLidSessionState();
   state.deps.clearDiscovered();
   state.deps.clearEventsBestEffort();
+  state.deps.onSessionReset?.();
   state.deps.rotateAtRestKeys?.();
   const loaded = loadAllowlist(state.deps.overrideDataDir);
   if (loaded.ok) {
@@ -91,10 +92,15 @@ function triggerPrefetchLids(
   epoch: number | undefined,
 ): void {
   if (epoch !== undefined) {
-    void state.deps.prefetchAllowlistLids(epoch).then(
-      () => true,
-      () => false,
-    );
+    void state.deps
+      .prefetchAllowlistLids(epoch)
+      .then(() => {
+        if (epoch === state.connectEpoch && state.fsmState === "connected") {
+          state.deps.onConnectionReady?.(epoch);
+        }
+        return true;
+      })
+      .catch(() => false);
   }
 }
 
@@ -124,6 +130,7 @@ function executeConnectionAction(
       clearReconnectTimer(state);
       return;
     case "DETACH_AND_CLOSE_SOCKET":
+      state.deps.onSessionReset?.();
       detachCurrentSocket(state, false);
       return;
     case "CLEAR_QR":
@@ -201,7 +208,7 @@ async function connectWithEvent(
     socket = await state.deps.createSocket({
       authDir: state.deps.authDir,
       shouldIgnoreJid: state.deps.shouldIgnoreJid,
-      shouldSyncHistoryMessage: state.deps.isPushNameHistorySync,
+      shouldSyncHistoryMessage: state.deps.isAllowedHistorySync,
     });
   } catch (err) {
     if (epoch === state.connectEpoch) {
@@ -269,7 +276,7 @@ export function createSessionLifecycle(
       return { ok: true, status: toPublicConnectionStatus(state.fsmState) };
     },
     logout: () => logoutImpl(state),
-    shouldSyncHistoryMessage: deps.isPushNameHistorySync,
+    shouldSyncHistoryMessage: deps.isAllowedHistorySync,
     getPublicStatus: () => toPublicConnectionStatus(state.fsmState),
     isConnected: () => state.fsmState === "connected" && state.sock !== null,
     getAccountMe: () => state.accountMe,
@@ -291,5 +298,15 @@ export function createSessionLifecycle(
       state.sock ? await state.sock.lookupLidForPn(pnJid) : null,
     lookupPnForLid: async (lidJid) =>
       state.sock ? await state.sock.lookupPnForLid(lidJid) : null,
+    fetchMessageHistory: async (count, oldestMsgKey, oldestMsgTimestampSec) => {
+      if (!state.sock) {
+        throw new Error("WhatsApp socket is not initialized.");
+      }
+      return await state.sock.fetchMessageHistory(
+        count,
+        oldestMsgKey,
+        oldestMsgTimestampSec,
+      );
+    },
   };
 }

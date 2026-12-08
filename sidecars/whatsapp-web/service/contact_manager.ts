@@ -17,14 +17,16 @@ import {
   type LoadAllowlistResult,
 } from "../../../shared/types.ts";
 import type {
-  ListAllowedContactsResult,
   OnWhatsAppResultItem,
   RecordLidMappingOptions,
+} from "../contracts/socket_types.ts";
+import type {
+  ListAllowedContactsResult,
   RemoveContactInput,
   RemoveContactResult,
   UpsertContactInput,
   UpsertContactResult,
-} from "../contracts/engine_types.ts";
+} from "../contracts/storage_types.ts";
 import type { CanonicalWhatsAppResolution } from "../domain/phone_candidates.ts";
 import {
   buildUpsertEntry,
@@ -52,6 +54,8 @@ export interface ContactManagerDeps {
   hasActiveEventsForContact: (jid: string) => boolean;
   getDiscoveredLabel: (jid: CanonicalIndividualJid) => string;
   recordAudit: (entry: AuditRecordInput) => boolean;
+  onContactPullEnabled?: (jid: CanonicalIndividualJid) => void;
+  onContactPullRevoked?: (jid: CanonicalIndividualJid) => void;
 }
 
 export interface ContactManager {
@@ -168,6 +172,12 @@ function commitUpsertSync(
     safeLid,
   );
 
+  if (entry.allowPull && !existing?.allowPull) {
+    deps.onContactPullEnabled?.(entry.jid);
+  } else if (!entry.allowPull && existing?.allowPull) {
+    deps.onContactPullRevoked?.(entry.jid);
+  }
+
   deps.recordAudit({
     source: "ui",
     action: "allowlist_upsert",
@@ -259,6 +269,7 @@ function removeContactImpl(
     deps.refreshAllowlistCache(true);
     deps.purgeContactEvents(parsed.jid);
   }
+  deps.onContactPullRevoked?.(parsed.jid);
 
   if (saved.contacts.length !== before && removed) {
     deps.recordAudit({

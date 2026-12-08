@@ -52,9 +52,11 @@ function registerUiRoutes(
   }
 }
 
+type JsonResponder = ReturnType<typeof createJsonResponder>;
+
 function registerConnectionApiRoutes(
   app: SidecarAppInstance,
-  jsonResponse: ReturnType<typeof createJsonResponder>,
+  jsonResponse: JsonResponder,
   engine: SidecarEngine,
 ): void {
   // All UI APIs use POST so SidecarApp enforces X-Sidecar-Token validation,
@@ -87,9 +89,9 @@ function registerConnectionApiRoutes(
   );
 }
 
-function registerDataApiRoutes(
+function registerContactRoutes(
   app: SidecarAppInstance,
-  jsonResponse: ReturnType<typeof createJsonResponder>,
+  jsonResponse: JsonResponder,
   engine: SidecarEngine,
 ): void {
   app.api(
@@ -126,6 +128,13 @@ function registerDataApiRoutes(
     },
     "POST",
   );
+}
+
+function registerEventAndHistoryRoutes(
+  app: SidecarAppInstance,
+  jsonResponse: JsonResponder,
+  engine: SidecarEngine,
+): void {
   app.api(
     "/api/events/clear",
     () => jsonResponse(engine.clearEvents()),
@@ -157,6 +166,17 @@ function registerDataApiRoutes(
     },
     "POST",
   );
+  app.api(
+    "/api/history/backfill",
+    async (data) => {
+      const rawJid = isPlainObject(data) ? ownProp(data, "jid") : undefined;
+      const targetJid =
+        typeof rawJid === "string" && rawJid.trim() ? rawJid.trim() : undefined;
+      const res = await engine.backfillHistory(targetJid);
+      return jsonResponse(res, res.ok ? 200 : 400);
+    },
+    "POST",
+  );
 }
 
 function registerApiRoutes(
@@ -166,7 +186,8 @@ function registerApiRoutes(
 ): void {
   const jsonResponse = createJsonResponder(ResponseCtor);
   registerConnectionApiRoutes(app, jsonResponse, engine);
-  registerDataApiRoutes(app, jsonResponse, engine);
+  registerContactRoutes(app, jsonResponse, engine);
+  registerEventAndHistoryRoutes(app, jsonResponse, engine);
 }
 
 function registerProcessHandlers(

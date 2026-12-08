@@ -9,12 +9,12 @@ import { parseJsonObject } from "../../../shared/json.ts";
 import { errorMessage } from "../../../shared/types.ts";
 import type {
   EngineBridgeInfo,
-  ListAllowedContactsResult,
   StartedBridgeInfo,
   StatusSummary,
 } from "../contracts/engine_types.ts";
 import type {
   GetMediaResult,
+  ListAllowedContactsResult,
   PullEventsResult,
   SendMessageResult,
 } from "../contracts/storage_types.ts";

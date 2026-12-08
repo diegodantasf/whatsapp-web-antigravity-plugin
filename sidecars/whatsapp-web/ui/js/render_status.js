@@ -59,8 +59,38 @@ function renderQrCode(els, state, status) {
 }
 
 /**
+ * Format compact retroactive history backfill status for the Captured Events card.
+ * @param {UiBackfillSummary | undefined} backfill
+ * @returns {string}
+ */
+function formatBackfillLine(backfill) {
+  if (!backfill) return "";
+  if (backfill.running) {
+    return "Syncing 14-day retroactive history for pull-allowed contacts...";
+  }
+  const contacts = backfill.contacts || [];
+  const needsAnchor = contacts.filter((c) => c.state === "needs_anchor").length;
+  const timedOut = contacts.filter((c) => c.state === "timed_out").length;
+  const completed = contacts.filter((c) => c.state === "complete").length;
+  const parts = [];
+  if (backfill.totalHistoryIngested > 0) {
+    parts.push(`${backfill.totalHistoryIngested} retroactive loaded`);
+  }
+  if (completed > 0) {
+    parts.push(`${completed} synced`);
+  }
+  if (needsAnchor > 0) {
+    parts.push(`${needsAnchor} awaiting 1st message or Reset & Re-Pair`);
+  }
+  if (timedOut > 0) {
+    parts.push(`${timedOut} phone timeout`);
+  }
+  return parts.length > 0 ? `History sync: ${parts.join(" \u2022 ")}` : "";
+}
+
+/**
  * Render connection status badge, account info, error banner, QR code,
- * allowlist summary counts, and event TTL badge.
+ * allowlist summary counts, event TTL badge, and history backfill status.
  * @param {UiStatusElements} els
  * @param {UiStatePayload} state
  */
@@ -87,5 +117,14 @@ export function renderStatus(els, state) {
 
   if (summary.eventTtlDays) {
     els.ttlBadge.textContent = `${summary.eventTtlDays}-day TTL`;
+  }
+
+  const backfillText = formatBackfillLine(summary.backfill);
+  if (backfillText) {
+    els.backfillStatus.textContent = backfillText;
+    els.backfillStatus.classList.remove("hidden");
+  } else {
+    els.backfillStatus.textContent = "";
+    els.backfillStatus.classList.add("hidden");
   }
 }

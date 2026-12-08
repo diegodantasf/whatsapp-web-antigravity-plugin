@@ -1,11 +1,21 @@
+import { randomBytes } from "node:crypto";
 import type {
   CapturedEvent,
   DiscoveredContact,
   LoadAllowlistResult,
   PublicConnectionStatus,
 } from "../../../shared/types.ts";
-import type { StatusSummary, UiState } from "../contracts/engine_types.ts";
-import type { AccountMeInfo } from "../contracts/storage_types.ts";
+import type {
+  SidecarEngine,
+  StatusSummary,
+  UiState,
+} from "../contracts/engine_types.ts";
+import type { BackfillSummary } from "../contracts/history_types.ts";
+import type { AccountMeInfo } from "../contracts/socket_types.ts";
+import {
+  createBridgeServer,
+  type BridgeServerController,
+} from "../infra/bridge_server.ts";
 
 const RECENT_UI_EVENTS_LIMIT = 50;
 
@@ -30,6 +40,7 @@ export interface EngineStateViewDeps {
     allowedJids: ReadonlySet<string>,
     limit: number,
   ) => DiscoveredContact[];
+  getBackfillSummary?: () => BackfillSummary;
 }
 
 export interface StateViewSource {
@@ -52,6 +63,7 @@ export interface StateViewSource {
   };
   readonly loadAllowlistSnapshot: EngineStateViewDeps["loadAllowlistSnapshot"];
   readonly hasCustomSendFn: boolean;
+  readonly getBackfillSummary?: () => BackfillSummary;
 }
 
 export function createStateViewDeps(src: StateViewSource): EngineStateViewDeps {
@@ -69,6 +81,7 @@ export function createStateViewDeps(src: StateViewSource): EngineStateViewDeps {
     getAllEvents: src.eventStore.getAllEvents,
     readRecentAudit: src.eventStore.readRecentAudit,
     listUnselectedDiscovered: src.discoveredStore.listUnselected,
+    getBackfillSummary: src.getBackfillSummary,
   };
 }
 
@@ -92,6 +105,7 @@ export function buildStatusSummary(deps: EngineStateViewDeps): StatusSummary {
     bufferedEventsCount: deps.getEventsCount(),
     hasQr: Boolean(deps.getQrDataUrl()),
     qrUpdatedAt: deps.getQrUpdatedAt(),
+    ...(deps.getBackfillSummary ? { backfill: deps.getBackfillSummary() } : {}),
   };
 }
 
@@ -99,7 +113,7 @@ function sessionStatus(deps: EngineStateViewDeps): PublicConnectionStatus {
   return deps.getPublicStatus();
 }
 
-export function buildUiState(deps: EngineStateViewDeps): UiState {
+function buildUiState(deps: EngineStateViewDeps): UiState {
   deps.syncEvents({
     checkDisk: true,
     pruneAudit: true,
@@ -127,4 +141,123 @@ export function buildUiState(deps: EngineStateViewDeps): UiState {
     recentEvents,
     recentAudit,
   };
+}
+
+export interface EngineFacadeParts {
+  paths: SidecarEngine["paths"];
+  session: Pick<
+    SidecarEngine,
+    "connect" | "disconnect" | "logout" | "shouldSyncHistoryMessage"
+  >;
+  ingestMessage: SidecarEngine["ingestMessage"];
+  backfill: {
+    handleHistorySyncPayload: SidecarEngine["ingestHistorySync"];
+    backfillContacts: SidecarEngine["backfillHistory"];
+    close: () => void;
+  };
+  messageService: Pick<SidecarEngine, "pullEvents" | "sendMessage">;
+  getEventMedia: SidecarEngine["getEventMedia"];
+  searchEvents: SidecarEngine["searchEvents"];
+  eventStore: {
+    pruneExpired: SidecarEngine["pruneExpiredEvents"];
+    purgeContact: SidecarEngine["purgeContactEvents"];
+    clearAllWithAudit: SidecarEngine["clearEvents"];
+  };
+  lidRegistry: Pick<SidecarEngine, "recordLidMapping" | "shouldIgnoreJid">;
+  contacts: Pick<
+    SidecarEngine,
+    "listAllowedContacts" | "upsertContact" | "removeContact"
+  >;
+  discoveredStore: { close: () => void };
+  sqliteStore: { close: () => void };
+  viewDeps: EngineStateViewDeps;
+  getStatusSummary: () => StatusSummary;
+  clearPruneTimer: () => void;
+}
+
+export function buildSidecarEngineFacade(
+  parts: EngineFacadeParts,
+): SidecarEngine {
+  const bridge: BridgeServerController = createBridgeServer({
+    bridgePath: parts.paths.bridgePath,
+    bridgeToken: randomBytes(32).toString("hex"),
+    handlers: {
+      getStatusSummary: parts.getStatusSummary,
+      listAllowedContacts: parts.contacts.listAllowedContacts,
+      pullEvents: parts.messageService.pullEvents,
+      getEventMedia: parts.getEventMedia,
+      sendMessage: parts.messageService.sendMessage,
+    },
+  });
+  return {
+    paths: parts.paths,
+    connect: parts.session.connect,
+    disconnect: parts.session.disconnect,
+    logout: parts.session.logout,
+    ingestMessage: parts.ingestMessage,
+    ingestHistorySync: parts.backfill.handleHistorySyncPayload,
+    backfillHistory: parts.backfill.backfillContacts,
+    pullEvents: parts.messageService.pullEvents,
+    getEventMedia: parts.getEventMedia,
+    searchEvents: parts.searchEvents,
+    sendMessage: parts.messageService.sendMessage,
+    pruneExpiredEvents: parts.eventStore.pruneExpired,
+    purgeContactEvents: parts.eventStore.purgeContact,
+    recordLidMapping: parts.lidRegistry.recordLidMapping,
+    shouldIgnoreJid: parts.lidRegistry.shouldIgnoreJid,
+    shouldSyncHistoryMessage: parts.session.shouldSyncHistoryMessage,
+    listAllowedContacts: parts.contacts.listAllowedContacts,
+    getStatusSummary: parts.getStatusSummary,
+    getUiState: () => buildUiState(parts.viewDeps),
+    upsertContact: parts.contacts.upsertContact,
+    removeContact: parts.contacts.removeContact,
+    clearEvents: parts.eventStore.clearAllWithAudit,
+    startBridgeServer: bridge.start,
+    close: async () => {
+      parts.clearPruneTimer();
+      parts.backfill.close();
+      parts.discoveredStore.close();
+      parts.sqliteStore.close();
+      parts.session.disconnect();
+      await bridge.close();
+    },
+    getBridgeInfo: bridge.getInfo,
+  };
+}
+
+function startPruneInterval(
+  runSync: () => void,
+  intervalMs: number,
+): () => void {
+  let timer: ReturnType<typeof setInterval> | null = setInterval(
+    runSync,
+    intervalMs,
+  );
+  if (typeof timer.unref === "function") timer.unref();
+  return () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
+}
+
+export interface EngineBootDeps {
+  loadAllowlistSnapshot: () => LoadAllowlistResult;
+  createEmptyAllowlist: () => void;
+  seedLids: () => void;
+  loadDiscovered: () => void;
+  runFullSync: () => void;
+  refreshAllowlistCache: (force: boolean) => void;
+  pruneIntervalMs: number;
+}
+
+export function initializeEngineRuntime(deps: EngineBootDeps): () => void {
+  const initialAllowlist = deps.loadAllowlistSnapshot();
+  if (initialAllowlist.ok && !initialAllowlist.exists) {
+    deps.createEmptyAllowlist();
+  }
+  deps.seedLids();
+  deps.loadDiscovered();
+  deps.runFullSync();
+  deps.refreshAllowlistCache(true);
+  return startPruneInterval(deps.runFullSync, deps.pruneIntervalMs);
 }

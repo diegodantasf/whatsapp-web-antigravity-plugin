@@ -7,7 +7,7 @@ import type {
   CanonicalIndividualJid,
   CanonicalLidJid,
 } from "../../../shared/types.ts";
-import type { BaileysIncomingMessage } from "../contracts/engine_types.ts";
+import type { BaileysIncomingMessage } from "../contracts/socket_types.ts";
 
 export interface MessageCandidateResolution {
   blocked: boolean;

@@ -1,4 +1,9 @@
-import { normalizeJid, toCanonicalIndividualJid } from "../../../shared/jid.ts";
+import {
+  isIndividualJid,
+  isLidJid,
+  normalizeJid,
+  toCanonicalIndividualJid,
+} from "../../../shared/jid.ts";
 import { isPlainObject, ownProp } from "../../../shared/json.ts";
 import {
   computeExpiresAtIso,
@@ -78,6 +83,40 @@ function readStr(
   return typeof val === "string" ? val : fallback;
 }
 
+function parseOptionalChatRemoteJid(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const norm = normalizeJid(raw);
+  return isIndividualJid(norm) || isLidJid(norm) ? norm : undefined;
+}
+
+function compareCapturedEvents(a: CapturedEvent, b: CapturedEvent): number {
+  if (a.unixTs !== b.unixTs) return a.unixTs - b.unixTs;
+  const aMs = Date.parse(a.timestamp);
+  const bMs = Date.parse(b.timestamp);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+    return aMs - bMs;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function isSyntheticEventId(id: string): boolean {
+  return id.startsWith("ev_") || id.startsWith("sent_");
+}
+
+export function findOldestAnchorEvent(
+  events: readonly CapturedEvent[],
+  jid: string,
+): CapturedEvent | null {
+  const norm = normalizeJid(jid);
+  if (!norm) return null;
+  for (const ev of events) {
+    if (normalizeJid(ev.contactJid) === norm && !isSyntheticEventId(ev.id)) {
+      return ev;
+    }
+  }
+  return null;
+}
+
 function parseDirection(raw: unknown): MessageDirection {
   return raw === "outgoing" ? "outgoing" : "incoming";
 }
@@ -116,6 +155,9 @@ function parseCapturedEvent(
     computeExpiresAtIso(effectiveMs, eventTtlMs),
   );
   const media = parseEventMediaMetadata(ownProp(raw, "media"));
+  const chatRemoteJid = parseOptionalChatRemoteJid(
+    ownProp(raw, "chatRemoteJid"),
+  );
   return {
     id,
     timestamp,
@@ -131,6 +173,7 @@ function parseCapturedEvent(
     pushName: readStr(raw, "pushName"),
     source: readStr(raw, "source", "live"),
     ...(media ? { media } : {}),
+    ...(chatRemoteJid ? { chatRemoteJid } : {}),
   };
 }
 
@@ -161,6 +204,7 @@ export function filterValidEvents(
     seen.add(ev.id);
     kept.push(ev);
   }
+  kept.sort(compareCapturedEvents);
   return kept;
 }
 

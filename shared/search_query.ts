@@ -63,15 +63,15 @@ export function buildFtsMatchQuery(raw: string): string | null {
 function validateSinceAndDirection(
   obj: Record<string, unknown>,
 ): string | null {
-  const since = ownProp(obj, "since");
-  if (
-    since !== undefined &&
-    since !== null &&
-    (typeof since !== "string" ||
-      !since.trim() ||
-      Number.isNaN(Date.parse(since)))
-  ) {
-    return '"since" must be a valid ISO-8601 timestamp string.';
+  for (const field of ["since", "before"] as const) {
+    const val = ownProp(obj, field);
+    if (
+      val !== undefined &&
+      val !== null &&
+      (typeof val !== "string" || !val.trim() || Number.isNaN(Date.parse(val)))
+    ) {
+      return `"${field}" must be a valid ISO-8601 timestamp string.`;
+    }
   }
   const dir = ownProp(obj, "direction");
   if (

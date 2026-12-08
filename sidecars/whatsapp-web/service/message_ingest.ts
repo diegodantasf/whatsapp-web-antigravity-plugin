@@ -5,7 +5,12 @@ import {
   type ContactLifecycleState,
 } from "../../../shared/contact_lifecycle_fsm.ts";
 import { stepFsm } from "../../../shared/fsm_core.ts";
-import { sanitizeLabel } from "../../../shared/jid.ts";
+import {
+  isIndividualJid,
+  isLidJid,
+  normalizeJid,
+  sanitizeLabel,
+} from "../../../shared/jid.ts";
 import { matchIncomingContact } from "../../../shared/contact_match.ts";
 import {
   computeExpiresAtIso,
@@ -21,15 +26,13 @@ import {
   type EventMediaMetadata,
   type LoadAllowlistResult,
 } from "../../../shared/types.ts";
-import type {
-  BaileysIncomingMessage,
-  IngestMessageOptions,
-  IngestMessageResult,
-} from "../contracts/engine_types.ts";
+import type { IngestMessageResult } from "../contracts/engine_types.ts";
 import type {
   AccountMeInfo,
-  SaveMediaBlobInput,
-} from "../contracts/storage_types.ts";
+  BaileysIncomingMessage,
+  IngestMessageOptions,
+} from "../contracts/socket_types.ts";
+import type { SaveMediaBlobInput } from "../contracts/storage_types.ts";
 import { extractMessageContent } from "../domain/message_extract.ts";
 
 export interface ResolvedMessageCandidates {
@@ -58,6 +61,52 @@ export interface MessageIngestDeps {
   hasActiveEventsForContact: (jid: string) => boolean;
   appendEvent: (event: CapturedEvent, mediaBlob?: SaveMediaBlobInput) => void;
   downloadMedia?: (waMsg: BaileysIncomingMessage) => Promise<Uint8Array | null>;
+  onAnchorAvailable?: (contactJid: CanonicalIndividualJid) => void;
+}
+
+function resolveChatRemoteJid(
+  waMsg: BaileysIncomingMessage,
+): string | undefined {
+  const raw = waMsg.key?.remoteJid;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const norm = normalizeJid(raw);
+  return isIndividualJid(norm) || isLidJid(norm) ? norm : undefined;
+}
+
+function buildCapturedEvent(
+  deps: MessageIngestDeps,
+  waMsg: BaileysIncomingMessage,
+  contact: ContactEntry,
+  msgId: string,
+  ts: { ms: number; unixTs: number; iso: string },
+  nowMs: number,
+  extracted: { type: string; text: string },
+  source: string,
+  media: EventMediaMetadata | undefined,
+): CapturedEvent {
+  const fromMe = Boolean(waMsg.key?.fromMe);
+  const rawPush = typeof waMsg.pushName === "string" ? waMsg.pushName : "";
+  const pushName = fromMe
+    ? deps.getAccountMe()?.name || "Me"
+    : sanitizeLabel(rawPush) || contact.label;
+  const chatRemoteJid = resolveChatRemoteJid(waMsg);
+  return {
+    id: msgId,
+    timestamp: ts.iso,
+    unixTs: ts.unixTs,
+    ingestedAt: new Date(nowMs).toISOString(),
+    expiresAt: computeExpiresAtIso(Math.min(ts.ms, nowMs), deps.eventTtlMs),
+    contactJid: contact.jid,
+    contactPhone: contact.phone,
+    contactLabel: contact.label,
+    direction: fromMe ? "outgoing" : "incoming",
+    type: extracted.type,
+    text: extracted.text,
+    pushName,
+    source,
+    ...(media ? { media } : {}),
+    ...(chatRemoteJid ? { chatRemoteJid } : {}),
+  };
 }
 
 async function resolveOptionalMediaBlob(
@@ -121,9 +170,11 @@ async function storeValidatedIncomingMessage(
   }
 
   const nowMs = deps.nowFn();
-  const msgId = String(
-    waMsg.key?.id || `ev_${nowMs}_${randomBytes(4).toString("hex")}`,
-  );
+  const rawKeyId =
+    typeof waMsg.key?.id === "string" && waMsg.key.id.trim()
+      ? waMsg.key.id
+      : null;
+  const msgId = rawKeyId || `ev_${nowMs}_${randomBytes(4).toString("hex")}`;
   if (deps.hasEventId(msgId)) {
     return { ingested: false, reason: "duplicate" };
   }
@@ -149,35 +200,28 @@ async function storeValidatedIncomingMessage(
     return { ingested: false, reason: "contact_not_allowed_for_pull" };
   }
 
-  const fromMe = Boolean(waMsg.key?.fromMe);
-  const pushName = fromMe
-    ? deps.getAccountMe()?.name || "Me"
-    : sanitizeLabel(typeof waMsg.pushName === "string" ? waMsg.pushName : "") ||
-      contact.label;
   const { media, blob } = await resolveOptionalMediaBlob(
     deps,
     waMsg,
     extracted.media,
     extracted.downloadable,
   );
-  const event: CapturedEvent = {
-    id: msgId,
-    timestamp: ts.iso,
-    unixTs: ts.unixTs,
-    ingestedAt: new Date(nowMs).toISOString(),
-    expiresAt: computeExpiresAtIso(Math.min(ts.ms, nowMs), deps.eventTtlMs),
-    contactJid: contact.jid,
-    contactPhone: contact.phone,
-    contactLabel: contact.label,
-    direction: fromMe ? "outgoing" : "incoming",
-    type: extracted.type,
-    text: extracted.text,
-    pushName,
+  const event = buildCapturedEvent(
+    deps,
+    waMsg,
+    contact,
+    msgId,
+    ts,
+    nowMs,
+    extracted,
     source,
-    ...(media ? { media } : {}),
-  };
+    media,
+  );
   deps.pruneMemoryEvents();
   deps.appendEvent(event, blob);
+  if (source !== "history" && rawKeyId) {
+    deps.onAnchorAvailable?.(contact.jid);
+  }
   return { ingested: true, event };
 }
 

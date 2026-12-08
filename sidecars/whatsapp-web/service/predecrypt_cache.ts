@@ -8,7 +8,7 @@ import {
   isLidJid,
   normalizeJid,
 } from "../../../shared/jid.ts";
-import type { SocketUserInfo } from "../contracts/engine_types.ts";
+import type { SocketUserInfo } from "../contracts/socket_types.ts";
 
 export interface PredecryptCache {
   syncOwnAccountJids(meObj: SocketUserInfo | null | undefined): void;

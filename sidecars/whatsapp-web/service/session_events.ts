@@ -11,21 +11,21 @@ import {
   type ValidatedOutgoingText,
 } from "../../../shared/types.ts";
 import type {
+  AccountMeInfo,
   BaileysContactEvent,
   BaileysIncomingMessage,
   ConnectionUpdateEvent,
   CreateBaileysSocketOptions,
   DisconnectResult,
+  HistoryAnchorKey,
   IngestMessageOptions,
+  MessagingHistorySetEvent,
   OnWhatsAppResultItem,
   RecordLidMappingOptions,
+  SendMessageSocketResponse,
   SocketUserInfo,
   WhatsAppSocketPort,
-} from "../contracts/engine_types.ts";
-import type {
-  AccountMeInfo,
-  SendMessageSocketResponse,
-} from "../contracts/storage_types.ts";
+} from "../contracts/socket_types.ts";
 import type {
   ConnectionEvent,
   ConnectionGuard,
@@ -40,7 +40,7 @@ export interface SessionLifecycleDeps {
   createSocket: (
     opts: CreateBaileysSocketOptions,
   ) => Promise<WhatsAppSocketPort>;
-  isPushNameHistorySync: (historyMsg: unknown) => boolean;
+  isAllowedHistorySync: (historyMsg: unknown) => boolean;
   isLoggedOutDisconnect: (lastDisconnect: unknown) => boolean;
   extractDisconnectStatusCode: (lastDisconnect: unknown) => number | undefined;
   sendSocketText: (
@@ -73,6 +73,11 @@ export interface SessionLifecycleDeps {
     waMsg: BaileysIncomingMessage,
     opts?: IngestMessageOptions,
   ) => Promise<unknown>;
+  onHistorySyncPayload?: (
+    payload: MessagingHistorySetEvent,
+  ) => Promise<unknown>;
+  onConnectionReady?: (epoch: number) => void;
+  onSessionReset?: () => void;
 }
 
 export interface SessionLifecycle {
@@ -96,6 +101,11 @@ export interface SessionLifecycle {
   ): Promise<readonly OnWhatsAppResultItem[] | undefined> | null;
   lookupLidForPn(pnJid: string): Promise<string | null | undefined>;
   lookupPnForLid(lidJid: string): Promise<string | null | undefined>;
+  fetchMessageHistory(
+    count: number,
+    oldestMsgKey: HistoryAnchorKey,
+    oldestMsgTimestampSec: number,
+  ): Promise<string>;
 }
 
 export interface ActionContext {
@@ -308,20 +318,23 @@ export function bindSocketListeners(
   });
   socket.onContactsUpsert((list) => handleContactsBatch(state, socket, list));
   socket.onContactsUpdate((list) => handleContactsBatch(state, socket, list));
-  socket.onMessagingHistorySet((payload) => {
+  socket.onMessagingHistorySet(async (payload) => {
     if (state.sock !== socket) {
       return;
     }
     for (const m of payload.lidPnMappings ?? []) {
       if (m.pn && m.lid) {
         state.deps.recordLidMapping(m.pn, m.lid, {
-          persistAllowlist: false,
+          persistAllowlist: true,
           authoritative: false,
         });
       }
     }
     if (payload.contacts) {
       handleContactsBatch(state, socket, payload.contacts);
+    }
+    if (state.deps.onHistorySyncPayload) {
+      await state.deps.onHistorySyncPayload(payload);
     }
   });
   socket.onMessagesUpsert(async (payload) => {

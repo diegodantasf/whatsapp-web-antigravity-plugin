@@ -100,7 +100,7 @@
   },
   "invariants": {
     "INV-SEC-001": "1:1 individual contacts only; groups/broadcasts/channels/wildcards hard-blocked at every layer",
-    "INV-SEC-002": "Pre-decryption stanza & history-sync drop for unselected/group traffic",
+    "INV-SEC-002": "Pre-decryption stanza drop for live unselected/group traffic and strict in-RAM pull-allowlist filtering on 14-day history sync",
     "INV-SEC-003": "Send always requires allowSend=true AND PreToolUse force_ask with byte-identical text",
     "INV-SEC-004": "Fail-closed guard on corrupt allowlist, malformed input, unknown tools, and anti-bypass file/shell/MCP paths",
     "INV-SEC-005": "Strict 14-day TTL & immediate purge on revoke/remove/logout",
@@ -347,6 +347,20 @@
       "contextConeExempt": false
     },
     {
+      "path": "sidecars/whatsapp-web/contracts/socket_types.ts",
+      "layer": "contracts",
+      "responsibility": "Baileys WhatsAppSocketPort, message/history DTOs, and socket contract types",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/contracts/history_types.ts",
+      "layer": "contracts",
+      "responsibility": "Retroactive history sync anchor, backfill status, and batch contract types",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "sidecars/whatsapp-web/contracts/engine_types.ts",
       "layer": "contracts",
       "responsibility": "WhatsAppSocketPort and SidecarEngine port/facade interfaces",
@@ -363,7 +377,14 @@
     {
       "path": "sidecars/whatsapp-web/domain/event_codec.ts",
       "layer": "domain",
-      "responsibility": "Pure CapturedEvent sanitization and serialization codec",
+      "responsibility": "Pure CapturedEvent sanitization, chronological sorting, anchor lookup, and serialization codec",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/domain/history_cursor.ts",
+      "layer": "domain",
+      "responsibility": "Pure 1:1 pull-allowlist history pre-filtering, cursor extraction, and pagination anchor helpers",
       "capabilities": [],
       "contextConeExempt": false
     },
@@ -553,6 +574,20 @@
       "path": "sidecars/whatsapp-web/service/event_query_service.ts",
       "layer": "service",
       "responsibility": "Allowlist-scoped SQLite FTS5 event query and search service helpers",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/history_sync_ingest.ts",
+      "layer": "service",
+      "responsibility": "In-RAM 1:1 pull-allowlist history sync batch filtering, 14-day TTL cutoff, and waiter settlement",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "sidecars/whatsapp-web/service/history_backfill.ts",
+      "layer": "service",
+      "responsibility": "Hybrid initial history sync filtering and per-contact 14-day on-demand backfill orchestrator",
       "capabilities": [],
       "contextConeExempt": false
     },
@@ -966,6 +1001,13 @@
       "path": "tests/media_formats.test.ts",
       "layer": "test",
       "responsibility": "All WhatsApp chat media format extraction, encrypted SQLite BLOB storage, FTS5 search, and guarded retrieval tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/history_backfill.test.ts",
+      "layer": "test",
+      "responsibility": "Hybrid 14-day retroactive history sync, on-demand pagination, chronological sorting, and before-cursor tests",
       "capabilities": [],
       "contextConeExempt": false
     }

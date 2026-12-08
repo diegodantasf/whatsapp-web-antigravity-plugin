@@ -1,26 +1,61 @@
 import type {
+  AllowlistPolicy,
   CanonicalIndividualJid,
   CapturedEvent,
+  ContactEntry,
   DiscoveredContact,
   MessageDirection,
+  POLICY_MODE,
   StoredMediaPayload,
 } from "../../../shared/types.ts";
-
-export interface AccountMeInfo {
-  jid: string;
-  phone: string;
-  name: string;
-}
-
-export interface SendMessageSocketResponse {
-  key?: { id?: string | null };
-}
 
 export interface AllowedContactSummary {
   jid: CanonicalIndividualJid;
   phone: string;
   label: string;
 }
+
+export interface PublicContactSummary extends AllowedContactSummary {
+  allowPull: boolean;
+  allowSend: boolean;
+}
+
+export type ListAllowedContactsResult =
+  | {
+      ok: true;
+      mode: typeof POLICY_MODE;
+      updatedAt: string | null;
+      contacts: PublicContactSummary[];
+    }
+  | { ok: false; error: string };
+
+export interface UpsertContactInput {
+  phone?: unknown;
+  jid?: unknown;
+  lid?: unknown;
+  label?: unknown;
+  allowPull?: boolean;
+  allowSend?: boolean;
+  resolveCanonical?: boolean;
+}
+
+export type UpsertContactResult =
+  | {
+      ok: true;
+      contact: ContactEntry;
+      policy: AllowlistPolicy;
+      resolvedFrom: string | null;
+      verifiedOnWhatsApp: boolean | null;
+    }
+  | { ok: false; error: string };
+
+export interface RemoveContactInput {
+  jid?: unknown;
+  phone?: unknown;
+}
+
+export type RemoveContactResult =
+  { ok: true; policy: AllowlistPolicy } | { ok: false; error: string };
 
 export type PullEventsResult =
   | {
@@ -50,6 +85,7 @@ export interface DpapiProtector {
 export interface SqliteEventQuery {
   readonly allowedJids?: ReadonlySet<string> | null;
   readonly sinceMs?: number;
+  readonly beforeMs?: number;
   readonly direction?: MessageDirection;
   readonly type?: string;
   readonly query?: string;
@@ -62,6 +98,12 @@ export interface SaveMediaBlobInput {
   readonly fileName?: string;
   readonly sha256: string;
   readonly data: Uint8Array;
+}
+
+export interface PruneExpiredEventsOptions {
+  rewriteDisk?: boolean;
+  pruneAudit?: boolean;
+  checkDisk?: boolean;
 }
 
 export interface PruneSqliteEventsOptions {

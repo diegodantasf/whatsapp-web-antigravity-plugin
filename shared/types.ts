@@ -92,6 +92,7 @@ export interface CapturedEvent {
   pushName: string;
   source: string;
   media?: EventMediaMetadata;
+  chatRemoteJid?: string;
 }
 
 export interface DiscoveredContact {

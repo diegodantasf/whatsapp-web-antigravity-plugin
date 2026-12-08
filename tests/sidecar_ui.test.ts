@@ -104,6 +104,45 @@ function postUiApi(
   });
 }
 
+async function verifySearchAndBackfillRoutes(
+  uiPort: number,
+  uiToken: string,
+): Promise<void> {
+  const unauthSearch = await fetch(
+    `http://127.0.0.1:${uiPort}/api/events/search`,
+    { method: "POST" },
+  );
+  assert.equal(unauthSearch.status, 401);
+
+  const okSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
+    query: "hello",
+  });
+  assert.equal(okSearch.status, 200);
+  const searchJson = parseJsonObjectOrThrow(await okSearch.text());
+  assert.equal(ownProp(searchJson, "ok"), true);
+  assert.equal(ownProp(searchJson, "query"), "hello");
+  assert.equal(ownProp(searchJson, "count"), 0);
+
+  const badSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
+    query: 123,
+  });
+  assert.equal(badSearch.status, 400);
+
+  const unauthBackfill = await fetch(
+    `http://127.0.0.1:${uiPort}/api/history/backfill`,
+    { method: "POST" },
+  );
+  assert.equal(unauthBackfill.status, 401);
+
+  const disconnectedBackfill = await postUiApi(
+    uiPort,
+    uiToken,
+    "/api/history/backfill",
+    {},
+  );
+  assert.equal(disconnectedBackfill.status, 400);
+}
+
 async function verifyAuthenticatedApiRoutes(
   uiPort: number,
   uiToken: string,
@@ -152,26 +191,7 @@ async function verifyAuthenticatedApiRoutes(
   const eveContact = getPropObject(strBoolJson, "contact");
   assert.equal(ownProp(eveContact, "allowPull"), false);
   assert.equal(ownProp(eveContact, "allowSend"), false);
-
-  const unauthSearch = await fetch(
-    `http://127.0.0.1:${uiPort}/api/events/search`,
-    { method: "POST" },
-  );
-  assert.equal(unauthSearch.status, 401);
-
-  const okSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
-    query: "hello",
-  });
-  assert.equal(okSearch.status, 200);
-  const searchJson = parseJsonObjectOrThrow(await okSearch.text());
-  assert.equal(ownProp(searchJson, "ok"), true);
-  assert.equal(ownProp(searchJson, "query"), "hello");
-  assert.equal(ownProp(searchJson, "count"), 0);
-
-  const badSearch = await postUiApi(uiPort, uiToken, "/api/events/search", {
-    query: 123,
-  });
-  assert.equal(badSearch.status, 400);
+  await verifySearchAndBackfillRoutes(uiPort, uiToken);
 }
 
 describe("SidecarApp UI Host (main.ts) — Modular Assets, CSP & Token Auth", () => {

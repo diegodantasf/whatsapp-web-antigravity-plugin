@@ -113,6 +113,7 @@ async function handlePullEvents(
     return { ok: false, code: verdict.code, error: verdict.reason };
   }
   const since = ownProp(args, "since");
+  const before = ownProp(args, "before");
   const direction = ownProp(args, "direction");
   const type = ownProp(args, "type");
   const query = ownProp(args, "query");
@@ -123,6 +124,7 @@ async function handlePullEvents(
     {
       contacts: verdict.contacts.map((contact) => contact.jid),
       ...(since !== undefined ? { since } : {}),
+      ...(before !== undefined ? { before } : {}),
       ...(direction !== undefined ? { direction } : {}),
       ...(type !== undefined ? { type } : {}),
       ...(query !== undefined ? { query } : {}),

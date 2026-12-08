@@ -40,15 +40,19 @@ export function migrateSqliteSchemaV2(db: SqliteDbLike): void {
       .map((r) => ownProp(r, "name"))
       .filter((n): n is string => typeof n === "string"),
   );
-  if (colNames.has("media_json")) return;
-  db.exec(
-    `ALTER TABLE events ADD COLUMN media_json TEXT;
-     ALTER TABLE events ADD COLUMN media_file_name TEXT NOT NULL DEFAULT '';
-     ALTER TABLE events ADD COLUMN media_mime_type TEXT NOT NULL DEFAULT '';
-     ${SQLITE_MIGRATE_V2_FTS_SQL}`,
-  );
-  db.exec(SQLITE_SCHEMA_SQL);
-  db.exec("INSERT INTO events_fts(events_fts) VALUES('rebuild')");
+  if (!colNames.has("media_json")) {
+    db.exec(
+      `ALTER TABLE events ADD COLUMN media_json TEXT;
+       ALTER TABLE events ADD COLUMN media_file_name TEXT NOT NULL DEFAULT '';
+       ALTER TABLE events ADD COLUMN media_mime_type TEXT NOT NULL DEFAULT '';
+       ${SQLITE_MIGRATE_V2_FTS_SQL}`,
+    );
+    db.exec(SQLITE_SCHEMA_SQL);
+    db.exec("INSERT INTO events_fts(events_fts) VALUES('rebuild')");
+  }
+  if (!colNames.has("chat_remote_jid")) {
+    db.exec("ALTER TABLE events ADD COLUMN chat_remote_jid TEXT;");
+  }
 }
 
 function readTotalMediaBytes(db: SqliteDbLike): number {

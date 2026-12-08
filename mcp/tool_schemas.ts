@@ -53,6 +53,11 @@ export const MCP_TOOLS: readonly McpToolSchema[] = [
           description:
             "Optional ISO-8601 timestamp to only return events at or after this time.",
         },
+        before: {
+          type: "string",
+          description:
+            "Optional ISO-8601 timestamp to only return events strictly before this time (for paging older retroactive messages within the 14-day TTL).",
+        },
         direction: {
           type: "string",
           enum: ["incoming", "outgoing"],

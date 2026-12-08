@@ -19,6 +19,7 @@ const ALLOWED_PULL_KEYS = new Set([
   "contact",
   "contacts",
   "since",
+  "before",
   "direction",
   "type",
   "query",
@@ -73,7 +74,7 @@ function validatePullKeysAndFlags(
     if (!ALLOWED_PULL_KEYS.has(key)) {
       return denyVerdict(
         "INVALID_ARGS",
-        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, direction, type, query, limit.`,
+        `Unsupported argument "${key}" for whatsapp_pull_events. Allowed keys: contact, contacts, since, before, direction, type, query, limit.`,
       );
     }
   }

@@ -1,5 +1,4 @@
 import type {
-  AllowlistPolicy,
   CanonicalIndividualJid,
   CapturedEvent,
   ContactEntry,
@@ -10,115 +9,34 @@ import type {
   ValidatedOutgoingText,
 } from "../../../shared/types.ts";
 import type {
+  BackfillRunResult,
+  BackfillSummary,
+  HistorySyncBatchStats,
+} from "./history_types.ts";
+import type {
   AccountMeInfo,
-  AllowedContactSummary,
+  BaileysIncomingMessage,
+  DisconnectResult,
+  HistoryAnchorKey,
+  IngestMessageOptions,
+  MessagingHistorySetEvent,
+  OnWhatsAppResultItem,
+  RecordLidMappingOptions,
+  SendMessageSocketResponse,
+} from "./socket_types.ts";
+import type {
   DpapiProtector,
   GetMediaResult,
+  ListAllowedContactsResult,
+  PruneExpiredEventsOptions,
   PullEventsResult,
+  RemoveContactInput,
+  RemoveContactResult,
   SearchEventsResult,
   SendMessageResult,
-  SendMessageSocketResponse,
+  UpsertContactInput,
+  UpsertContactResult,
 } from "./storage_types.ts";
-
-export interface SocketUserInfo {
-  id?: string | null;
-  name?: string | null;
-  lid?: string | null;
-}
-
-export interface OnWhatsAppResultItem {
-  exists?: boolean;
-  jid?: string;
-}
-
-export interface BaileysMessageKey {
-  id?: string | null;
-  remoteJid?: string | null;
-  remoteJidAlt?: string | null;
-  participant?: string | null;
-  participantAlt?: string | null;
-  fromMe?: boolean | null;
-}
-
-export interface BaileysIncomingMessage {
-  key?: BaileysMessageKey | null;
-  message?: Record<string, unknown> | null;
-  messageStubType?: number | null;
-  messageTimestamp?: number | string | { toNumber(): unknown } | null;
-  pushName?: string | null;
-  downloadMedia?: () => Promise<Uint8Array | null>;
-}
-
-export interface ConnectionUpdateEvent {
-  connection?: "open" | "close" | "connecting";
-  lastDisconnect?: { error?: unknown };
-  qr?: string;
-}
-
-export interface LidMappingUpdateEvent {
-  pn?: string;
-  lid?: string;
-}
-
-export interface BaileysContactEvent {
-  id?: string;
-  phoneNumber?: string;
-  lid?: string;
-  name?: string;
-  verifiedName?: string;
-  notify?: string;
-}
-
-export interface MessagingHistorySetEvent {
-  lidPnMappings?: readonly LidMappingUpdateEvent[];
-  contacts?: readonly BaileysContactEvent[];
-}
-
-export interface MessagesUpsertEvent {
-  messages?: readonly BaileysIncomingMessage[];
-  type?: string;
-}
-
-export interface CreateBaileysSocketOptions {
-  authDir: string;
-  shouldIgnoreJid: (jid: string) => boolean;
-  shouldSyncHistoryMessage: (historyMsg: unknown) => boolean;
-}
-
-export interface WhatsAppSocketPort {
-  getUser(): SocketUserInfo | null;
-  getCredsMe(): SocketUserInfo | null;
-  saveCreds(): Promise<void>;
-  sendText(
-    jid: CanonicalIndividualJid,
-    text: ValidatedOutgoingText,
-  ): Promise<SendMessageSocketResponse | undefined>;
-  queryOnWhatsApp(
-    ...nums: string[]
-  ): Promise<readonly OnWhatsAppResultItem[] | undefined>;
-  lookupLidForPn(pnJid: string): Promise<string | null | undefined>;
-  lookupPnForLid(lidJid: string): Promise<string | null | undefined>;
-  logout(): Promise<void>;
-  end(): void;
-  removeAllListeners(): void;
-  onCredsUpdate(handler: () => void | Promise<void>): void;
-  onConnectionUpdate(
-    handler: (update: ConnectionUpdateEvent) => void | Promise<void>,
-  ): void;
-  onLidMappingUpdate(handler: (mapping: LidMappingUpdateEvent) => void): void;
-  onContactsUpsert(
-    handler: (contacts: readonly BaileysContactEvent[]) => void,
-  ): void;
-  onContactsUpdate(
-    handler: (contacts: readonly BaileysContactEvent[]) => void,
-  ): void;
-  onMessagingHistorySet(
-    handler: (payload: MessagingHistorySetEvent) => void,
-  ): void;
-  onMessagesUpsert(
-    handler: (payload: MessagesUpsertEvent) => void | Promise<void>,
-  ): void;
-}
 
 export interface SidecarEngineOptions {
   dataDir?: string;
@@ -130,8 +48,17 @@ export interface SidecarEngineOptions {
     ...nums: string[]
   ) => Promise<readonly OnWhatsAppResultItem[] | undefined>;
   getLidForPnFn?: (pnJid: string) => Promise<string | null | undefined>;
+  fetchHistoryFn?: (
+    count: number,
+    oldestMsgKey: HistoryAnchorKey,
+    oldestMsgTimestampSec: number,
+  ) => Promise<string>;
   disableAutoReconnect?: boolean;
+  disableAutoBackfill?: boolean;
   eventTtlMs?: number;
+  maxEvents?: number;
+  backfillPageDelayMs?: number;
+  backfillPageTimeoutMs?: number;
   nowFn?: () => number;
   ownJids?: readonly string[];
   dpapiProtector?: DpapiProtector;
@@ -140,43 +67,9 @@ export interface SidecarEngineOptions {
   ) => Promise<Uint8Array | null>;
 }
 
-export interface DisconnectResult {
-  ok: true;
-  status: PublicConnectionStatus;
-}
-
-export interface IngestMessageOptions {
-  source?: string;
-}
-
 export type IngestMessageResult =
   | { ingested: true; event: CapturedEvent }
   | { ingested: false; reason: string };
-
-export interface PublicContactSummary extends AllowedContactSummary {
-  allowPull: boolean;
-  allowSend: boolean;
-}
-
-export interface PruneExpiredEventsOptions {
-  rewriteDisk?: boolean;
-  pruneAudit?: boolean;
-  checkDisk?: boolean;
-}
-
-export interface RecordLidMappingOptions {
-  persistAllowlist?: boolean;
-  authoritative?: boolean;
-}
-
-export type ListAllowedContactsResult =
-  | {
-      ok: true;
-      mode: typeof POLICY_MODE;
-      updatedAt: string | null;
-      contacts: PublicContactSummary[];
-    }
-  | { ok: false; error: string };
 
 export interface StatusSummary {
   status: PublicConnectionStatus;
@@ -193,6 +86,7 @@ export interface StatusSummary {
   bufferedEventsCount: number;
   hasQr: boolean;
   qrUpdatedAt: string | null;
+  backfill?: BackfillSummary;
 }
 
 export interface UiState {
@@ -203,34 +97,6 @@ export interface UiState {
   recentEvents: CapturedEvent[];
   recentAudit: unknown[];
 }
-
-export interface UpsertContactInput {
-  phone?: unknown;
-  jid?: unknown;
-  lid?: unknown;
-  label?: unknown;
-  allowPull?: boolean;
-  allowSend?: boolean;
-  resolveCanonical?: boolean;
-}
-
-export type UpsertContactResult =
-  | {
-      ok: true;
-      contact: ContactEntry;
-      policy: AllowlistPolicy;
-      resolvedFrom: string | null;
-      verifiedOnWhatsApp: boolean | null;
-    }
-  | { ok: false; error: string };
-
-export interface RemoveContactInput {
-  jid?: unknown;
-  phone?: unknown;
-}
-
-export type RemoveContactResult =
-  { ok: true; policy: AllowlistPolicy } | { ok: false; error: string };
 
 export interface StartedBridgeInfo {
   port: number;
@@ -251,6 +117,10 @@ export interface SidecarEngine {
     waMsg: BaileysIncomingMessage | null | undefined,
     options?: IngestMessageOptions,
   ): Promise<IngestMessageResult>;
+  ingestHistorySync(
+    payload: MessagingHistorySetEvent,
+  ): Promise<HistorySyncBatchStats>;
+  backfillHistory(targetJid?: string): Promise<BackfillRunResult>;
   pullEvents(args?: Record<string, unknown>): PullEventsResult;
   getEventMedia(args?: Record<string, unknown>): GetMediaResult;
   searchEvents(query?: unknown, limit?: unknown): SearchEventsResult;

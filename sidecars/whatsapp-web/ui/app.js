@@ -28,6 +28,7 @@ function collectElements() {
     discoveredCount: byId("discovered-count"),
     discoveredList: byId("discovered-list"),
     ttlBadge: byId("ttl-badge"),
+    backfillStatus: byId("backfill-status"),
     eventsList: byId("events-list"),
     auditList: byId("audit-list"),
     form: byId("add-contact-form", HTMLFormElement),
@@ -40,6 +41,7 @@ function collectElements() {
     btnConnect: byId("btn-connect", HTMLButtonElement),
     btnDisconnect: byId("btn-disconnect", HTMLButtonElement),
     btnLogout: byId("btn-logout", HTMLButtonElement),
+    btnSyncHistory: byId("btn-sync-history", HTMLButtonElement),
     btnClearEvents: byId("btn-clear-events", HTMLButtonElement),
     inputEventSearch: byId("input-event-search", HTMLInputElement),
     btnClearSearch: byId("btn-clear-search", HTMLButtonElement),
@@ -187,6 +189,19 @@ function bindActionButtons(els, store, showFormError) {
           return;
         }
         await store.runMutation(() => postSidecarApi("/api/logout"));
+      },
+      showFormError,
+    );
+  });
+
+  els.btnSyncHistory.addEventListener("click", () => {
+    runButtonMutation(
+      els.btnSyncHistory,
+      async () => {
+        store.resetEventsSignature();
+        await store.runMutation(() =>
+          postSidecarApi("/api/history/backfill", {}),
+        );
       },
       showFormError,
     );

@@ -222,9 +222,17 @@ describe("Sidecar Engine — 14-Day TTL, Disk Compaction & Pre-Decryption Filter
       assert.equal(engine.shouldIgnoreJid("status@broadcast"), true);
       assert.equal(engine.shouldIgnoreJid("123456@newsletter"), true);
 
-      assert.equal(engine.shouldSyncHistoryMessage({ syncType: 4 }), true);
-      for (const syncType of [0, 1, 2, 3, 5, 6]) {
-        assert.equal(engine.shouldSyncHistoryMessage({ syncType }), false);
+      for (const allowedType of [0, 3, 4, 6]) {
+        assert.equal(
+          engine.shouldSyncHistoryMessage({ syncType: allowedType }),
+          true,
+        );
+      }
+      for (const blockedType of [1, 2, 5]) {
+        assert.equal(
+          engine.shouldSyncHistoryMessage({ syncType: blockedType }),
+          false,
+        );
       }
 
       engine.removeContact({ phone: "+5511999991111" });
@@ -270,6 +278,7 @@ describe("Sidecar Engine — 14-Day TTL, Disk Compaction & Pre-Decryption Filter
       const engine = createSidecarEngine({
         dataDir,
         disableAutoReconnect: true,
+        maxEvents: 1000,
         nowFn: () => nowMs,
       });
       try {

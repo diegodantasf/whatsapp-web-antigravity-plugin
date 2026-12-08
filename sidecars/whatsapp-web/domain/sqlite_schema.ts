@@ -1,5 +1,8 @@
 import {
+  isIndividualJid,
+  isLidJid,
   jidToPhone,
+  normalizeJid,
   sanitizeLabel,
   toCanonicalIndividualJid,
   toCanonicalLidJid,
@@ -48,17 +51,14 @@ CREATE TABLE IF NOT EXISTS events (
   source TEXT NOT NULL,
   media_json TEXT,
   media_file_name TEXT NOT NULL DEFAULT '',
-  media_mime_type TEXT NOT NULL DEFAULT ''
+  media_mime_type TEXT NOT NULL DEFAULT '',
+  chat_remote_jid TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_events_contact_ts
-  ON events(contact_jid, unix_ts DESC);
-CREATE INDEX IF NOT EXISTS idx_events_ts
-  ON events(unix_ts DESC);
-CREATE INDEX IF NOT EXISTS idx_events_expires
-  ON events(expires_at);
-CREATE INDEX IF NOT EXISTS idx_events_type
-  ON events(type, unix_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_events_contact_ts ON events(contact_jid, unix_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(unix_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_events_expires ON events(expires_at);
+CREATE INDEX IF NOT EXISTS idx_events_type ON events(type, unix_ts DESC);
 
 CREATE TABLE IF NOT EXISTS event_media (
   event_id TEXT PRIMARY KEY NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -70,61 +70,34 @@ CREATE TABLE IF NOT EXISTS event_media (
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
-  text,
-  contact_label,
-  push_name,
-  type,
-  media_file_name,
-  media_mime_type,
-  content='events',
-  content_rowid='rowid',
+  text, contact_label, push_name, type, media_file_name, media_mime_type,
+  content='events', content_rowid='rowid',
   tokenize='unicode61 remove_diacritics 2'
 );
 
 CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events BEGIN
-  INSERT INTO events_fts(
-    rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
-  ) VALUES (
-    new.rowid, new.text, new.contact_label, new.push_name, new.type,
-    new.media_file_name, new.media_mime_type
-  );
+  INSERT INTO events_fts(rowid, text, contact_label, push_name, type, media_file_name, media_mime_type)
+  VALUES (new.rowid, new.text, new.contact_label, new.push_name, new.type, new.media_file_name, new.media_mime_type);
 END;
 
 CREATE TRIGGER IF NOT EXISTS events_ad AFTER DELETE ON events BEGIN
-  INSERT INTO events_fts(
-    events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
-  ) VALUES (
-    'delete', old.rowid, old.text, old.contact_label, old.push_name, old.type,
-    old.media_file_name, old.media_mime_type
-  );
+  INSERT INTO events_fts(events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type)
+  VALUES ('delete', old.rowid, old.text, old.contact_label, old.push_name, old.type, old.media_file_name, old.media_mime_type);
 END;
 
 CREATE TRIGGER IF NOT EXISTS events_au AFTER UPDATE ON events BEGIN
-  INSERT INTO events_fts(
-    events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
-  ) VALUES (
-    'delete', old.rowid, old.text, old.contact_label, old.push_name, old.type,
-    old.media_file_name, old.media_mime_type
-  );
-  INSERT INTO events_fts(
-    rowid, text, contact_label, push_name, type, media_file_name, media_mime_type
-  ) VALUES (
-    new.rowid, new.text, new.contact_label, new.push_name, new.type,
-    new.media_file_name, new.media_mime_type
-  );
+  INSERT INTO events_fts(events_fts, rowid, text, contact_label, push_name, type, media_file_name, media_mime_type)
+  VALUES ('delete', old.rowid, old.text, old.contact_label, old.push_name, old.type, old.media_file_name, old.media_mime_type);
+  INSERT INTO events_fts(rowid, text, contact_label, push_name, type, media_file_name, media_mime_type)
+  VALUES (new.rowid, new.text, new.contact_label, new.push_name, new.type, new.media_file_name, new.media_mime_type);
 END;
 
 CREATE TABLE IF NOT EXISTS discovered_contacts (
-  jid TEXT PRIMARY KEY NOT NULL,
-  phone TEXT NOT NULL,
-  lid TEXT,
-  name TEXT NOT NULL,
-  push_name TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL
+  jid TEXT PRIMARY KEY NOT NULL, phone TEXT NOT NULL, lid TEXT,
+  name TEXT NOT NULL, push_name TEXT NOT NULL, last_seen_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_discovered_last_seen
-  ON discovered_contacts(last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_discovered_last_seen ON discovered_contacts(last_seen_at DESC);
 `;
 
 export const UPSERT_EVENT_SQL = `
@@ -132,24 +105,18 @@ INSERT INTO events (
   id, timestamp, unix_ts, ingested_at, expires_at,
   contact_jid, contact_phone, contact_label,
   direction, type, text, push_name, source,
-  media_json, media_file_name, media_mime_type
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  media_json, media_file_name, media_mime_type, chat_remote_jid
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
-  timestamp = excluded.timestamp,
-  unix_ts = excluded.unix_ts,
-  ingested_at = excluded.ingested_at,
-  expires_at = excluded.expires_at,
-  contact_jid = excluded.contact_jid,
-  contact_phone = excluded.contact_phone,
-  contact_label = excluded.contact_label,
-  direction = excluded.direction,
-  type = excluded.type,
-  text = excluded.text,
-  push_name = excluded.push_name,
-  source = excluded.source,
-  media_json = excluded.media_json,
+  timestamp = excluded.timestamp, unix_ts = excluded.unix_ts,
+  ingested_at = excluded.ingested_at, expires_at = excluded.expires_at,
+  contact_jid = excluded.contact_jid, contact_phone = excluded.contact_phone,
+  contact_label = excluded.contact_label, direction = excluded.direction,
+  type = excluded.type, text = excluded.text, push_name = excluded.push_name,
+  source = excluded.source, media_json = excluded.media_json,
   media_file_name = excluded.media_file_name,
-  media_mime_type = excluded.media_mime_type
+  media_mime_type = excluded.media_mime_type,
+  chat_remote_jid = COALESCE(excluded.chat_remote_jid, events.chat_remote_jid)
 `;
 
 export const UPSERT_MEDIA_SQL = `
@@ -185,6 +152,20 @@ function numCol(row: Record<string, unknown>, key: string): number {
   return typeof val === "number" && Number.isFinite(val) ? val : 0;
 }
 
+function parseRowChatRemote(row: Record<string, unknown>): string | undefined {
+  const raw = strCol(row, "chat_remote_jid");
+  if (!raw) return undefined;
+  const norm = normalizeJid(raw);
+  return isIndividualJid(norm) || isLidJid(norm) ? norm : undefined;
+}
+
+function parseRowMedia(row: Record<string, unknown>) {
+  const raw = strCol(row, "media_json");
+  if (!raw) return undefined;
+  const parsed = parseJsonUnknown(raw);
+  return parsed.ok ? parseEventMediaMetadata(parsed.value) : undefined;
+}
+
 export function rowToCapturedEvent(row: unknown): CapturedEvent | null {
   if (!isPlainObject(row)) return null;
   const id = strCol(row, "id");
@@ -192,12 +173,8 @@ export function rowToCapturedEvent(row: unknown): CapturedEvent | null {
   if (!id || !contactJid) return null;
   const direction: MessageDirection =
     strCol(row, "direction") === "outgoing" ? "outgoing" : "incoming";
-  const rawMediaJson = strCol(row, "media_json");
-  const parsedMedia = rawMediaJson ? parseJsonUnknown(rawMediaJson) : null;
-  const media =
-    parsedMedia && parsedMedia.ok
-      ? parseEventMediaMetadata(parsedMedia.value)
-      : undefined;
+  const media = parseRowMedia(row);
+  const chatRemoteJid = parseRowChatRemote(row);
   return {
     id,
     timestamp: strCol(row, "timestamp"),
@@ -213,6 +190,7 @@ export function rowToCapturedEvent(row: unknown): CapturedEvent | null {
     pushName: sanitizeLabel(strCol(row, "push_name")),
     source: strCol(row, "source") || "live",
     ...(media ? { media } : {}),
+    ...(chatRemoteJid ? { chatRemoteJid } : {}),
   };
 }
 
@@ -306,8 +284,18 @@ export function buildEventQuerySql(
   if (!fts.ok) return null;
 
   if (typeof opts.sinceMs === "number" && Number.isFinite(opts.sinceMs)) {
-    where.push("e.unix_ts >= ?");
-    params.push(Math.floor(opts.sinceMs / 1000));
+    where.push("e.unix_ts >= ? AND e.timestamp >= ?");
+    params.push(
+      Math.floor(opts.sinceMs / 1000),
+      new Date(opts.sinceMs).toISOString(),
+    );
+  }
+  if (typeof opts.beforeMs === "number" && Number.isFinite(opts.beforeMs)) {
+    where.push("e.unix_ts <= ? AND e.timestamp < ?");
+    params.push(
+      Math.ceil(opts.beforeMs / 1000),
+      new Date(opts.beforeMs).toISOString(),
+    );
   }
   if (opts.direction === "incoming" || opts.direction === "outgoing") {
     where.push("e.direction = ?");
@@ -323,7 +311,7 @@ export function buildEventQuerySql(
   const limitSql = limitVal !== null ? "LIMIT ?" : "";
   if (limitVal !== null) params.push(limitVal);
 
-  const sql = `SELECT e.* FROM events e ${fts.joinClause} ${whereSql} ORDER BY e.unix_ts DESC, e.rowid DESC ${limitSql}`;
+  const sql = `SELECT e.* FROM events e ${fts.joinClause} ${whereSql} ORDER BY e.unix_ts DESC, e.timestamp DESC, e.id DESC ${limitSql}`;
   return { sql, params };
 }
 
@@ -345,5 +333,6 @@ export function bindEventParams(ev: CapturedEvent): SqlParamValue[] {
     ev.media ? JSON.stringify(ev.media) : null,
     ev.media?.fileName ?? "",
     ev.media?.mimeType ?? "",
+    ev.chatRemoteJid ?? null,
   ];
 }

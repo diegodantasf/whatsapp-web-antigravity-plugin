@@ -15,6 +15,23 @@ interface UiAccountInfo {
   name?: string;
 }
 
+interface UiBackfillContactStatus {
+  jid: string;
+  label: string;
+  state: string;
+  ingestedCount: number;
+  pagesFetched: number;
+  lastSyncedAt?: string | null;
+  note?: string | null;
+}
+
+interface UiBackfillSummary {
+  running: boolean;
+  lastRunAt?: string | null;
+  totalHistoryIngested: number;
+  contacts: UiBackfillContactStatus[];
+}
+
 interface UiStatusSummary {
   status?: PublicConnectionStatus | string;
   connected?: boolean;
@@ -30,6 +47,7 @@ interface UiStatusSummary {
   bufferedEventsCount?: number;
   hasQr?: boolean;
   qrUpdatedAt?: string | null;
+  backfill?: UiBackfillSummary;
 }
 
 interface UiContactEntry {
@@ -142,6 +160,13 @@ interface GetMediaResponse {
   base64Data?: string;
 }
 
+interface BackfillRunResponse {
+  ok?: boolean;
+  error?: string;
+  ingestedCount?: number;
+  contacts?: UiBackfillContactStatus[];
+}
+
 type DomChild = Node | string | number | null | undefined | false;
 
 interface DomElementOptions {
@@ -158,6 +183,7 @@ interface UiStatusElements {
   qrImage: HTMLImageElement;
   allowlistCounts: HTMLElement;
   ttlBadge: HTMLElement;
+  backfillStatus: HTMLElement;
 }
 
 interface UiElements extends UiStatusElements {
@@ -176,6 +202,7 @@ interface UiElements extends UiStatusElements {
   btnConnect: HTMLButtonElement;
   btnDisconnect: HTMLButtonElement;
   btnLogout: HTMLButtonElement;
+  btnSyncHistory: HTMLButtonElement;
   btnClearEvents: HTMLButtonElement;
   inputEventSearch: HTMLInputElement;
   btnClearSearch: HTMLButtonElement;

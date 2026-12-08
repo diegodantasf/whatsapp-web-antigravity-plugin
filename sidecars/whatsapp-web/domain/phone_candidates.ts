@@ -1,6 +1,6 @@
 import { jidToPhone, toCanonicalIndividualJid } from "../../../shared/jid.ts";
 import type { CanonicalIndividualJid } from "../../../shared/types.ts";
-import type { OnWhatsAppResultItem } from "../contracts/engine_types.ts";
+import type { OnWhatsAppResultItem } from "../contracts/socket_types.ts";
 
 export interface ParsedPhoneTarget {
   digits: string;

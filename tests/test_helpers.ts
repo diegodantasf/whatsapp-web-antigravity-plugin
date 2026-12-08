@@ -26,7 +26,7 @@ import type {
 import type {
   BaileysIncomingMessage,
   BaileysMessageKey,
-} from "../sidecars/whatsapp-web/contracts/engine_types.ts";
+} from "../sidecars/whatsapp-web/contracts/socket_types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = resolve(__dirname, "..");

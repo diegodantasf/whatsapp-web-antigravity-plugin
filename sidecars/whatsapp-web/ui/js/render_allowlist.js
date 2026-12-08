@@ -26,16 +26,71 @@ function buildPermissionToggle(labelText, activeClass, checked) {
  * Disable interactive controls on an allowlist contact row during mutation.
  * @param {HTMLInputElement} pullBox
  * @param {HTMLInputElement} sendBox
+ * @param {HTMLButtonElement} syncBtn
  * @param {HTMLButtonElement} removeBtn
  */
-function disableRowControls(pullBox, sendBox, removeBtn) {
+function disableRowControls(pullBox, sendBox, syncBtn, removeBtn) {
   pullBox.disabled = true;
   sendBox.disabled = true;
+  syncBtn.disabled = true;
   removeBtn.disabled = true;
 }
 
 /**
- * Build a single allowlist contact row with Pull/Send toggles and Remove action.
+ * Bind Pull/Send toggles, Sync History, and Remove handlers for a contact row.
+ * @param {UiContactEntry} contact
+ * @param {{ pullBox: HTMLInputElement; sendBox: HTMLInputElement; syncBtn: HTMLButtonElement; removeBtn: HTMLButtonElement }} ctrls
+ * @param {UiStore} store
+ * @param {(message: string) => void} onError
+ */
+function bindAllowlistRowActions(contact, ctrls, store, onError) {
+  const { pullBox, sendBox, syncBtn, removeBtn } = ctrls;
+  const savePermissions = async () => {
+    disableRowControls(pullBox, sendBox, syncBtn, removeBtn);
+    try {
+      await store.runMutation(() =>
+        postSidecarApi("/api/contacts/upsert", {
+          jid: contact.jid,
+          label: contact.label,
+          allowPull: pullBox.checked === true,
+          allowSend: sendBox.checked === true,
+          resolveCanonical: false,
+        }),
+      );
+    } catch (err) {
+      onError(toErrorMessage(err));
+    }
+  };
+  pullBox.addEventListener("change", () => {
+    void savePermissions();
+  });
+  sendBox.addEventListener("change", () => {
+    void savePermissions();
+  });
+  syncBtn.addEventListener("click", () => {
+    syncBtn.disabled = true;
+    store.resetEventsSignature();
+    void store
+      .runMutation(() =>
+        postSidecarApi("/api/history/backfill", { jid: contact.jid }),
+      )
+      .catch((err) => onError(toErrorMessage(err)))
+      .finally(() => {
+        syncBtn.disabled = !contact.allowPull;
+      });
+  });
+  removeBtn.addEventListener("click", () => {
+    disableRowControls(pullBox, sendBox, syncBtn, removeBtn);
+    void store
+      .runMutation(() =>
+        postSidecarApi("/api/contacts/remove", { jid: contact.jid }),
+      )
+      .catch((err) => onError(toErrorMessage(err)));
+  });
+}
+
+/**
+ * Build a single allowlist contact row with Pull/Send toggles, Sync, and Remove actions.
  * @param {UiContactEntry} contact
  * @param {UiStore} store
  * @param {(message: string) => void} onError
@@ -46,7 +101,6 @@ function buildAllowlistRow(contact, store, onError) {
     el("span", { className: "item-title", text: contact.label }),
     el("span", { className: "item-sub", text: contact.phone }),
   ]);
-
   const pullToggle = buildPermissionToggle(
     "Pull",
     "active-pull",
@@ -57,50 +111,32 @@ function buildAllowlistRow(contact, store, onError) {
     "active-send",
     contact.allowSend,
   );
+  const syncBtn = el("button", {
+    className: "btn btn-sm",
+    text: "Sync",
+    attrs: { type: "button", title: "Backfill 14-day message history" },
+  });
+  syncBtn.disabled = !contact.allowPull;
   const removeBtn = el("button", {
     className: "btn btn-sm btn-danger",
     text: "Remove",
     attrs: { type: "button" },
   });
-
-  const savePermissions = async () => {
-    disableRowControls(pullToggle.input, sendToggle.input, removeBtn);
-    try {
-      await store.runMutation(() =>
-        postSidecarApi("/api/contacts/upsert", {
-          jid: contact.jid,
-          label: contact.label,
-          allowPull: pullToggle.input.checked === true,
-          allowSend: sendToggle.input.checked === true,
-          resolveCanonical: false,
-        }),
-      );
-    } catch (err) {
-      onError(toErrorMessage(err));
-    }
-  };
-
-  pullToggle.input.addEventListener("change", () => {
-    void savePermissions();
-  });
-  sendToggle.input.addEventListener("change", () => {
-    void savePermissions();
-  });
-
-  removeBtn.addEventListener("click", () => {
-    disableRowControls(pullToggle.input, sendToggle.input, removeBtn);
-    void store
-      .runMutation(() =>
-        postSidecarApi("/api/contacts/remove", { jid: contact.jid }),
-      )
-      .catch((err) => {
-        onError(toErrorMessage(err));
-      });
-  });
-
+  bindAllowlistRowActions(
+    contact,
+    {
+      pullBox: pullToggle.input,
+      sendBox: sendToggle.input,
+      syncBtn,
+      removeBtn,
+    },
+    store,
+    onError,
+  );
   const controls = el("div", { className: "item-controls" }, [
     pullToggle.label,
     sendToggle.label,
+    syncBtn,
     removeBtn,
   ]);
   return el("div", { className: "item-row" }, [main, controls]);

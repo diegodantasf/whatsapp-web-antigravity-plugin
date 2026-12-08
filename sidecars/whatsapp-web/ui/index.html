@@ -54,9 +54,9 @@
           <span id="allowlist-counts" class="muted"></span>
         </div>
         <p class="hint">
-          Only 1:1 individual phone numbers are permitted. Groups, broadcasts, channels, and
-          unselected contacts are dropped at the socket layer before decryption—and deterministically
-          hard-blocked by the PreToolUse guard.
+          Only 1:1 individual phone numbers are permitted. Live traffic from groups, broadcasts,
+          channels, and unselected contacts is dropped pre-decryption; retroactive 14-day history
+          sync filters strictly in memory to pull-allowed 1:1 contacts only.
         </p>
 
         <form id="add-contact-form" class="add-form">
@@ -103,9 +103,11 @@
           <h2>Captured Events (Pull-Allowed Only)</h2>
           <div class="btn-row btn-row-center">
             <span id="ttl-badge" class="badge badge-muted">14-day TTL</span>
+            <button id="btn-sync-history" class="btn btn-sm" type="button">Sync 14d History</button>
             <button id="btn-clear-events" class="btn btn-sm" type="button">Clear</button>
           </div>
         </div>
+        <div id="backfill-status" class="meta-line hidden"></div>
         <div class="events-search-bar">
           <input
             id="input-event-search"

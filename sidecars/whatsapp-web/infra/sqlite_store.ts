@@ -36,7 +36,7 @@ export interface EncryptedSqliteStoreOptions {
   readonly maxEvents?: number;
 }
 
-const DEFAULT_MAX_EVENTS = 1000;
+const DEFAULT_MAX_EVENTS = 5000;
 
 interface SqliteStoreState {
   readonly dbPath: string;
@@ -152,15 +152,7 @@ function queryEventsImpl(
   const events: CapturedEvent[] = [];
   for (const row of rows) {
     const ev = rowToCapturedEvent(row);
-    if (!ev) continue;
-    if (
-      typeof opts.sinceMs === "number" &&
-      Number.isFinite(opts.sinceMs) &&
-      Date.parse(ev.timestamp) < opts.sinceMs
-    ) {
-      continue;
-    }
-    events.push(ev);
+    if (ev) events.push(ev);
   }
   return opts.order === "desc" ? events : events.reverse();
 }

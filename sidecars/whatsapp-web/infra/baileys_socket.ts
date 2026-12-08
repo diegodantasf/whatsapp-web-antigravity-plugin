@@ -22,10 +22,10 @@ import type {
   BaileysContactEvent,
   BaileysIncomingMessage,
   CreateBaileysSocketOptions,
+  SendMessageSocketResponse,
   SocketUserInfo,
   WhatsAppSocketPort,
-} from "../contracts/engine_types.ts";
-import type { SendMessageSocketResponse } from "../contracts/storage_types.ts";
+} from "../contracts/socket_types.ts";
 
 const FALLBACK_WA_VERSION: WAVersion = [2, 3000, 1025190524];
 const SUBSCRIBED_EVENTS: readonly (keyof BaileysEventMap)[] = [
@@ -164,12 +164,21 @@ function buildSocketEventBindings(
     },
     onMessagingHistorySet: (handler) => {
       socket.ev.on("messaging-history.set", (payload) => {
-        handler({
+        void handler({
           lidPnMappings: payload.lidPnMappings?.map((m) => ({
             pn: m.pn,
             lid: m.lid,
           })),
           contacts: payload.contacts.map(mapContactEvent),
+          messages: payload.messages
+            .filter((m) => Boolean(m && m.key))
+            .map((m) => mapIncomingMessage(m, socket)),
+          syncType:
+            typeof payload.syncType === "number" ? payload.syncType : null,
+          progress:
+            typeof payload.progress === "number" ? payload.progress : null,
+          isLatest: payload.isLatest,
+          peerDataRequestSessionId: payload.peerDataRequestSessionId ?? null,
         });
       });
     },
@@ -202,6 +211,16 @@ function wrapSocketPort(
       await socket.signalRepository.lidMapping.getLIDForPN(pnJid),
     lookupPnForLid: async (lidJid) =>
       await socket.signalRepository.lidMapping.getPNForLID(lidJid),
+    fetchMessageHistory: async (count, oldestMsgKey, oldestMsgTimestampSec) =>
+      await socket.fetchMessageHistory(
+        count,
+        {
+          id: oldestMsgKey.id,
+          remoteJid: oldestMsgKey.remoteJid,
+          fromMe: oldestMsgKey.fromMe,
+        },
+        oldestMsgTimestampSec,
+      ),
     logout: async () => {
       await socket.logout();
     },
@@ -232,7 +251,14 @@ export async function createBaileysSocket(
   return wrapSocketPort(socket, () => mapSocketUser(state.creds.me), saveCreds);
 }
 
-export function isPushNameHistorySync(historyMsg: unknown): boolean {
+const ALLOWED_HISTORY_SYNC_TYPES = new Set<number>([
+  proto.HistorySync.HistorySyncType.INITIAL_BOOTSTRAP,
+  proto.HistorySync.HistorySyncType.RECENT,
+  proto.HistorySync.HistorySyncType.PUSH_NAME,
+  proto.HistorySync.HistorySyncType.ON_DEMAND,
+]);
+
+export function isAllowedHistorySync(historyMsg: unknown): boolean {
   if (
     typeof historyMsg !== "object" ||
     historyMsg === null ||
@@ -240,8 +266,12 @@ export function isPushNameHistorySync(historyMsg: unknown): boolean {
   ) {
     return false;
   }
-  const pushNameType = proto.HistorySync.HistorySyncType.PUSH_NAME;
-  return Number.isInteger(pushNameType) && historyMsg.syncType === pushNameType;
+  const syncType = historyMsg.syncType;
+  return (
+    typeof syncType === "number" &&
+    Number.isInteger(syncType) &&
+    ALLOWED_HISTORY_SYNC_TYPES.has(syncType)
+  );
 }
 
 export function extractDisconnectStatusCode(

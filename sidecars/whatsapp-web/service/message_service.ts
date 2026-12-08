@@ -21,10 +21,8 @@ import {
   type ValidatedOutgoingText,
 } from "../../../shared/types.ts";
 import type {
-  AccountMeInfo,
   PullEventsResult,
   SendMessageResult,
-  SendMessageSocketResponse,
   SqliteEventQuery,
 } from "../contracts/storage_types.ts";
 
@@ -36,13 +34,13 @@ export interface MessageServiceDeps {
   eventTtlMs: number;
   eventTtlDays: number;
   nowFn: () => number;
-  getAccountMe: () => AccountMeInfo | null;
+  getAccountMe: () => { name?: string } | null;
   getPublicStatus: () => PublicConnectionStatus;
   canSendNow: () => boolean;
   sendText: (
     jid: CanonicalIndividualJid,
     text: ValidatedOutgoingText,
-  ) => Promise<SendMessageSocketResponse | undefined>;
+  ) => Promise<{ key?: { id?: string | null } } | undefined>;
   syncEventsForPull: () => void;
   pruneMemoryEvents: () => void;
   hasEventId: (id: string) => boolean;
@@ -50,6 +48,7 @@ export interface MessageServiceDeps {
   appendEvent: (event: CapturedEvent) => void;
   queryEvents: (opts: SqliteEventQuery) => CapturedEvent[];
   recordAudit: (entry: AuditRecordInput) => boolean;
+  onAnchorAvailable?: (contactJid: CanonicalIndividualJid) => void;
 }
 
 export interface MessageService {
@@ -65,6 +64,10 @@ function queryEventsForPull(
   const sinceMs =
     typeof args.since === "string" && args.since
       ? Date.parse(args.since)
+      : undefined;
+  const beforeMs =
+    typeof args.before === "string" && args.before
+      ? Date.parse(args.before)
       : undefined;
   const direction =
     args.direction === "incoming" || args.direction === "outgoing"
@@ -86,6 +89,7 @@ function queryEventsForPull(
   return queryEvents({
     allowedJids,
     sinceMs,
+    beforeMs,
     direction,
     type,
     query,
@@ -195,7 +199,7 @@ async function deliverAndRecordOutgoing(
   contact: ContactEntry,
   message: ValidatedOutgoingText,
 ): Promise<SendMessageResult> {
-  let sentResp: SendMessageSocketResponse | undefined;
+  let sentResp: { key?: { id?: string | null } } | undefined;
   try {
     sentResp = await deps.sendText(contact.jid, message);
   } catch (err) {
@@ -244,7 +248,11 @@ async function deliverAndRecordOutgoing(
       text: message,
       pushName: deps.getAccountMe()?.name || "Me",
       source: "sent",
+      chatRemoteJid: contact.jid,
     });
+    if (sentResp?.key?.id) {
+      deps.onAnchorAvailable?.(contact.jid);
+    }
   }
   return {
     ok: true,
