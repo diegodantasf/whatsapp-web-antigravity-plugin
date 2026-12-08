@@ -188,7 +188,7 @@ describe("Deterministic Verifier Self-Tests (tools/verify.ts)", () => {
     assert.ok(report.summary.files >= 90);
   });
 
-  it("deterministically flags FMT-001, MOD-001, MOD-003, CAP-001, aliased CAP-002, SEC-001, and UI-001 in an isolated temp fixture", async () => {
+  it("deterministically flags FMT-001, MOD-001, MOD-003, CAP-001, aliased CAP-002, SEC-001, SEC-006, and UI-001 in an isolated temp fixture", async () => {
     const fixtureDir = makeTempDataDir("wa-web-verifier-fixture-");
     try {
       const modules: FixtureModuleSpec[] = [
@@ -253,6 +253,16 @@ describe("Deterministic Verifier Self-Tests (tools/verify.ts)", () => {
           ].join("\n"),
         },
         {
+          path: "tests/bad_real_data.test.ts",
+          layer: "test",
+          content: [
+            `export const leakPhone = "+${"5521"}${"984321098"}";`,
+            `export const leakLid = "${"198432109876543"}@lid";`,
+            `export const leakHome = "C:/Users/${"jdoe"}/secret";`,
+            "",
+          ].join("\n"),
+        },
+        {
           path: "sidecars/whatsapp-web/ui/bad_ui.js",
           layer: "ui",
           content: [
@@ -309,6 +319,11 @@ describe("Deterministic Verifier Self-Tests (tools/verify.ts)", () => {
         `Expected >= 4 CAP-002 diagnostics (alias, box.run, fetch, fetch.call), got ${JSON.stringify(sinkDiags)}`,
       );
       assert.equal(hasRule("SEC-001", "shared/bad_any.ts"), true);
+      const sec006Diags = report.diagnostics.filter(
+        (d) =>
+          d.ruleId === "SEC-006" && d.file === "tests/bad_real_data.test.ts",
+      );
+      assert.equal(sec006Diags.length, 3);
       const uiDiags = report.diagnostics.filter(
         (d) =>
           d.ruleId === "UI-001" &&

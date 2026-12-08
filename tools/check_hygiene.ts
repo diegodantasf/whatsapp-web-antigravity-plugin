@@ -17,6 +17,121 @@ export interface HygieneCheckResult {
 
 const SUPPRESSION_RE =
   /@ts-(?:ignore|expect-error|nocheck)\b|\b(?:verify-disable|verifier-ignore|verifier-disable|eslint-disable|biome-ignore)\b/i;
+const WA_JID_RE = /\b(\d{7,15})(?::\d+)?@s\.whatsapp\.net\b/gi;
+const E164_PHONE_RE = /(?:^|[^0-9A-Za-z])(\+\d{7,15})(?!\d)/g;
+const WA_LID_RE = /\b(\d{7,20})@lid\b/gi;
+const HOME_PATH_RE =
+  /(?:[A-Za-z]:[\\/]+Users|\/(?:Users|home))[\\/]+([^\\/\s"'`<>),.;:]+)/gi;
+const SYNTHETIC_PHONE_RE =
+  /^(?:551199999\d{4}|551100000\d{4}|55119?88887777)$|(\d)\1{4,}|000000|1234567/;
+const SYNTHETIC_LID_RE = /000000|(\d)\1{5,}|1234567/;
+const ALLOWED_HOME_USERS = new Set([
+  "alice",
+  "bob",
+  "carol",
+  "user",
+  "username",
+  "test",
+  "testuser",
+  "example",
+  "fake",
+  "dev",
+  "runner",
+  "public",
+  "default",
+  "<user>",
+]);
+
+function pushSec006(
+  sf: ts.SourceFile,
+  relPath: string,
+  node: ts.Node,
+  symbol: string,
+  observed: string,
+  diagnostics: Diagnostic[],
+): void {
+  const loc = getNodeLocation(sf, node);
+  diagnostics.push(
+    errDiag(
+      "SEC-006",
+      relPath,
+      loc.line,
+      loc.col,
+      symbol,
+      "SEC-006: Real phone numbers, LIDs, and personal home paths are banned in source/tests",
+      observed,
+      "Synthetic-only fixtures (e.g. +5511999991111, 100000000001@lid, C:/Users/alice).",
+      "Replace with an approved synthetic placeholder.",
+    ),
+  );
+}
+
+function checkSyntheticFixtures(
+  sf: ts.SourceFile,
+  relPath: string,
+  node: ts.Node,
+  diagnostics: Diagnostic[],
+): void {
+  if (
+    !ts.isStringLiteral(node) &&
+    !ts.isNoSubstitutionTemplateLiteral(node) &&
+    !ts.isTemplateHead(node) &&
+    !ts.isTemplateMiddle(node) &&
+    !ts.isTemplateTail(node)
+  ) {
+    return;
+  }
+  const text = node.text;
+  for (const m of text.matchAll(WA_JID_RE)) {
+    if (!SYNTHETIC_PHONE_RE.test(m[1])) {
+      pushSec006(
+        sf,
+        relPath,
+        node,
+        "non_synthetic_jid",
+        `Found non-synthetic WhatsApp JID "${m[0]}".`,
+        diagnostics,
+      );
+    }
+  }
+  for (const m of text.matchAll(E164_PHONE_RE)) {
+    const digits = m[1].slice(1);
+    if (!SYNTHETIC_PHONE_RE.test(digits)) {
+      pushSec006(
+        sf,
+        relPath,
+        node,
+        "non_synthetic_phone",
+        `Found non-synthetic phone literal "${m[1]}".`,
+        diagnostics,
+      );
+    }
+  }
+  for (const m of text.matchAll(WA_LID_RE)) {
+    if (!SYNTHETIC_LID_RE.test(m[1])) {
+      pushSec006(
+        sf,
+        relPath,
+        node,
+        "non_synthetic_lid",
+        `Found non-synthetic LID literal "${m[0]}".`,
+        diagnostics,
+      );
+    }
+  }
+  for (const m of text.matchAll(HOME_PATH_RE)) {
+    if (!ALLOWED_HOME_USERS.has(m[1].toLowerCase())) {
+      pushSec006(
+        sf,
+        relPath,
+        node,
+        "personal_home_path",
+        `Found non-placeholder user home path "${m[0]}".`,
+        diagnostics,
+      );
+    }
+  }
+}
 
 function scanCommentSuppressions(
   sf: ts.SourceFile,
@@ -158,6 +273,7 @@ function inspectFileHygiene(
       diagnostics,
     );
     checkAmbientStub(sf, relPath, node, diagnostics);
+    checkSyntheticFixtures(sf, relPath, node, diagnostics);
     ts.forEachChild(node, visit);
   };
   visit(sf);

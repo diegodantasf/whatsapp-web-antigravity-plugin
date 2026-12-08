@@ -21,6 +21,7 @@ $env:PATH = "C:\Program Files\nodejs;$env:PATH"
 ## Hard Data-Isolation Rule
 
 - **NEVER** read, list, or mutate live `~/.gemini/antigravity/sidecar_data/whatsapp-web/` or `~/.gemini/config/config.json`.
+- **NEVER** put real phone numbers, LIDs, personal names, message contents, or real user home paths in tests or source code (`SEC-006` enforces synthetic-only fixtures like `+5511999991111` and `100000000001@lid` at `npm run verify` and `.git/hooks/pre-commit`).
 - Always pass an isolated temp directory via `WHATSAPP_WEB_DATA_DIR` in tests and smoke runs.
 
 ## Formatting & Runtime Constraints (`FMT-001`)

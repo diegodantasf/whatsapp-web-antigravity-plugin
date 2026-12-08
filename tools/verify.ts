@@ -21,7 +21,7 @@ import { checkUiAndDocs } from "./check_ui_and_docs.ts";
 import { verifyAllFsms } from "./verify_fsms.ts";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const TOTAL_RULE_COUNT = 29;
+const TOTAL_RULE_COUNT = 30;
 
 function isSameRepoRoot(a: string, b: string): boolean {
   return (
