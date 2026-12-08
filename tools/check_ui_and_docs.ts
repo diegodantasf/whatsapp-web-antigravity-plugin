@@ -16,6 +16,7 @@ const BANNED_UI_HTML_METHODS = new Set([
   "parseFromString",
   "createContextualFragment",
 ]);
+const BANNED_MODAL_DIALOGS = new Set(["confirm", "alert", "prompt"]);
 const BANNED_BRACKET_SINKS = new Set([
   "innerHTML",
   "outerHTML",
@@ -25,6 +26,9 @@ const BANNED_BRACKET_SINKS = new Set([
   "writeln",
   "parseFromString",
   "createContextualFragment",
+  "confirm",
+  "alert",
+  "prompt",
 ]);
 const TIMER_FNS = new Set(["setTimeout", "setInterval"]);
 const JAVASCRIPT_URI_RE = /^\s*javascript\s*:/i;
@@ -84,6 +88,17 @@ function checkUiPropCallXss(
         prop,
         `Found ${prop}(...) DOM parsing sink.`,
         "Use el()/textNode()/replaceContent() from ./dom.js.",
+      ),
+    );
+  } else if (BANNED_MODAL_DIALOGS.has(prop)) {
+    diagnostics.push(
+      uiXssErr(
+        sf,
+        relPath,
+        call,
+        `${obj ? `${obj}.` : ""}${prop}`,
+        `Found ${prop}(...) native modal dialog (silently blocked in SafeContentFrame).`,
+        "Use an inline HTML confirmation UI instead of window.confirm/alert/prompt.",
       ),
     );
   } else if (obj === "document" && (prop === "write" || prop === "writeln")) {
@@ -173,6 +188,17 @@ function checkUiCallXss(
         name,
         `Found ${name}(...) in browser UI.`,
         `Remove ${name} from ${relPath}.`,
+      ),
+    );
+  } else if (BANNED_MODAL_DIALOGS.has(name)) {
+    diagnostics.push(
+      uiXssErr(
+        sf,
+        relPath,
+        call,
+        name,
+        `Found ${name}(...) native modal dialog (silently blocked in SafeContentFrame).`,
+        "Use an inline HTML confirmation UI instead of confirm/alert/prompt.",
       ),
     );
   } else if (

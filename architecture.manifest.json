@@ -949,6 +949,20 @@
       "contextConeExempt": false
     },
     {
+      "path": "tests/ui_dom_harness.ts",
+      "layer": "test",
+      "responsibility": "Lightweight modal-blocked SafeContentFrame DOM sandbox harness for UI E2E tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
+      "path": "tests/sidecar_ui_e2e.test.ts",
+      "layer": "test",
+      "responsibility": "Sandboxed SafeContentFrame DOM E2E test for Reset & Re-Pair button flow against live main.ts",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "tests/fsm_verify.test.ts",
       "layer": "test",
       "responsibility": "Runtime FSM transitions and positive/negative verifyFsmSpec proofs",
