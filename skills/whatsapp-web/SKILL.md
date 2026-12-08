@@ -53,14 +53,18 @@ Call `whatsapp_pull_events` with:
   `<digits>@s.whatsapp.net`, or exact allowlist label), OR
 - `contacts`: array of selected 1:1 contacts, OR
 - omit both to pull across all currently `allowPull`-enabled 1:1 contacts.
-- Optional filters: `since` (ISO-8601), `direction` (`"incoming"` or `"outgoing"`),
-  `type` (e.g. `"text"`, `"media"`, `"image"`, `"video"`, `"gif"`, `"video_note"`,
-  `"audio"`, `"voice_note"`, `"document"`, `"sticker"`, `"location"`, `"poll"`),
-  `query` (fast accent-insensitive SQLite FTS5 search across text, captions,
-  filenames, MIME types, and contact labels), and `limit` (1–200, default 50).
+- Optional filters: `since` (ISO-8601), `before` (ISO-8601 cursor for paging older
+  retroactive history within the 14-day TTL), `direction` (`"incoming"` or
+  `"outgoing"`), `type` (e.g. `"text"`, `"media"`, `"image"`, `"video"` (matches
+  video/gif/video_note), `"gif"`, `"video_note"`, `"audio"` (matches
+  audio/voice_note), `"voice_note"`, `"document"`, `"sticker"`, `"location"`,
+  `"poll"`), `query` (fast accent-insensitive SQLite FTS5 search across text,
+  captions, filenames, MIME types, and contact labels), and `limit` (1–200,
+  default 50).
 - For any returned media event where `media.hasBinary` is `true`, call
   `whatsapp_get_media` with `{ "eventId": "<id>" }` to retrieve the decrypted
-  attachment metadata + base64 payload (and native MCP image block for `image/*`).
+  attachment metadata + base64 payload (plus native MCP `image` block for
+  `image/*` and native MCP `audio` block for `audio/*`).
 
 If a requested contact is unlisted, a group, or does not have `allowPull: true`,
 `PreToolUse` deterministically denies the call. Tell the user to enable **Pull**

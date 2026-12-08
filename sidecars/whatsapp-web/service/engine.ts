@@ -5,6 +5,7 @@ import type {
   SidecarEngineOptions,
   StatusSummary,
 } from "../contracts/engine_types.ts";
+import { findOldestAnchorEvent } from "../domain/history_cursor.ts";
 import {
   createBaileysSocket,
   extractDisconnectStatusCode,
@@ -220,6 +221,7 @@ function wireIngestAndBackfill(
         recordDiscoveredContact: discoveredStore.record,
         pruneMemoryEvents,
         hasEventId: eventStore.hasId,
+        hasEventMedia: eventStore.hasEventMedia,
         hasActiveEventsForContact: eventStore.hasActiveEventsForContact,
         appendEvent: eventStore.appendEvent,
         downloadMedia: options.downloadMediaFn,
@@ -240,7 +242,11 @@ function wireIngestAndBackfill(
     getConnectEpoch: session.getConnectEpoch,
     getMappedLid: lidRegistry.getMappedLid,
     getMappedPn: lidRegistry.getMappedPn,
-    getOldestAnchorEvent: eventStore.getOldestAnchorEvent,
+    getOldestAnchorEvent: (jid) =>
+      findOldestAnchorEvent(
+        eventStore.queryEvents({ allowedJids: new Set([jid]), order: "asc" }),
+        jid,
+      ),
     ingestMessage,
     fetchMessageHistory: (count, key, tsSec) =>
       options.fetchHistoryFn

@@ -101,7 +101,7 @@ function validateLimitAndQuery(obj: Record<string, unknown>): string | null {
   return null;
 }
 
-export const MEDIA_EVENT_TYPES: readonly string[] = [
+const MEDIA_EVENT_TYPES: readonly string[] = [
   "image",
   "video",
   "gif",
@@ -111,6 +111,20 @@ export const MEDIA_EVENT_TYPES: readonly string[] = [
   "document",
   "sticker",
 ];
+
+const TYPE_FILTER_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  media: MEDIA_EVENT_TYPES,
+  audio: ["audio", "voice_note"],
+  video: ["video", "gif", "video_note"],
+};
+
+export function resolveEventTypeFilterGroup(
+  type: string,
+): readonly string[] | null {
+  return Object.hasOwn(TYPE_FILTER_GROUPS, type)
+    ? TYPE_FILTER_GROUPS[type]
+    : null;
+}
 
 const ALLOWED_EVENT_TYPE_FILTERS = new Set<string>([
   "text",

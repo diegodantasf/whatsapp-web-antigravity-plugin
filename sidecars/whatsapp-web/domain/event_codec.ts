@@ -99,24 +99,6 @@ function compareCapturedEvents(a: CapturedEvent, b: CapturedEvent): number {
   return a.id.localeCompare(b.id);
 }
 
-function isSyntheticEventId(id: string): boolean {
-  return id.startsWith("ev_") || id.startsWith("sent_");
-}
-
-export function findOldestAnchorEvent(
-  events: readonly CapturedEvent[],
-  jid: string,
-): CapturedEvent | null {
-  const norm = normalizeJid(jid);
-  if (!norm) return null;
-  for (const ev of events) {
-    if (normalizeJid(ev.contactJid) === norm && !isSyntheticEventId(ev.id)) {
-      return ev;
-    }
-  }
-  return null;
-}
-
 function parseDirection(raw: unknown): MessageDirection {
   return raw === "outgoing" ? "outgoing" : "incoming";
 }

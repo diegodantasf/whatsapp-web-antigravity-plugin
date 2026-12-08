@@ -14,7 +14,7 @@ import {
 } from "../../../shared/json.ts";
 import {
   buildFtsMatchQuery,
-  MEDIA_EVENT_TYPES,
+  resolveEventTypeFilterGroup,
 } from "../../../shared/search_query.ts";
 import type {
   CapturedEvent,
@@ -264,12 +264,15 @@ function appendFtsAndTypeFilters(
     params.push(matchExpr);
     joinClause = "JOIN events_fts ON events_fts.rowid = e.rowid";
   }
-  if (opts.type === "media") {
-    where.push(`e.type IN (${MEDIA_EVENT_TYPES.map(() => "?").join(", ")})`);
-    params.push(...MEDIA_EVENT_TYPES);
-  } else if (typeof opts.type === "string" && opts.type.length > 0) {
-    where.push("e.type = ?");
-    params.push(opts.type);
+  if (typeof opts.type === "string" && opts.type.length > 0) {
+    const group = resolveEventTypeFilterGroup(opts.type);
+    if (group) {
+      where.push(`e.type IN (${group.map(() => "?").join(", ")})`);
+      params.push(...group);
+    } else {
+      where.push("e.type = ?");
+      params.push(opts.type);
+    }
   }
   return { ok: true, joinClause };
 }

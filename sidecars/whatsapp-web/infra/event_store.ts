@@ -23,11 +23,7 @@ import type {
   SaveMediaBlobInput,
   SqliteEventQuery,
 } from "../contracts/storage_types.ts";
-import {
-  filterValidEvents,
-  findOldestAnchorEvent,
-  isFreshAuditEntry,
-} from "../domain/event_codec.ts";
+import { filterValidEvents, isFreshAuditEntry } from "../domain/event_codec.ts";
 import type { AtRestCipher, UnwrapOutcome } from "./dpapi_key_store.ts";
 
 const DEFAULT_MAX_EVENTS = 5000;
@@ -58,8 +54,8 @@ export interface EventStore {
   pruneExpired(opts?: PruneExpiredEventsOptions): number;
   purgeContact(jid: string): number;
   hasId(id: string): boolean;
+  hasEventMedia(eventId: string): boolean;
   hasActiveEventsForContact(jid: string): boolean;
-  getOldestAnchorEvent(jid: string): CapturedEvent | null;
   appendEvent(event: CapturedEvent, mediaBlob?: SaveMediaBlobInput): void;
   clearAllWithAudit(): { ok: true };
   clearAllBestEffort(): boolean;
@@ -235,17 +231,9 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
       }),
     purgeContact: (jid) => state.sqliteStore.purgeContactEvents(jid),
     hasId: (id) => state.sqliteStore.hasEventId(id),
+    hasEventMedia: (eventId) => state.sqliteStore.hasEventMedia(eventId),
     hasActiveEventsForContact: (jid) =>
       state.sqliteStore.hasEventsForContact(jid),
-    getOldestAnchorEvent: (jid) => {
-      const norm = normalizeJid(jid);
-      if (!norm) return null;
-      const rows = state.sqliteStore.queryEvents({
-        allowedJids: new Set([norm]),
-        order: "asc",
-      });
-      return findOldestAnchorEvent(rows, norm);
-    },
     appendEvent: (event, mediaBlob) =>
       state.sqliteStore.upsertEvent(event, mediaBlob),
     clearAllWithAudit: () => {

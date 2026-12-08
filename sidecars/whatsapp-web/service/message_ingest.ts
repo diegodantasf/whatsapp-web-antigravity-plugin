@@ -58,6 +58,7 @@ export interface MessageIngestDeps {
   }) => void;
   pruneMemoryEvents: () => void;
   hasEventId: (id: string) => boolean;
+  hasEventMedia?: (id: string) => boolean;
   hasActiveEventsForContact: (jid: string) => boolean;
   appendEvent: (event: CapturedEvent, mediaBlob?: SaveMediaBlobInput) => void;
   downloadMedia?: (waMsg: BaileysIncomingMessage) => Promise<Uint8Array | null>;
@@ -157,6 +158,22 @@ async function resolveOptionalMediaBlob(
   };
 }
 
+function checkDuplicateOrMediaUpgrade(
+  deps: MessageIngestDeps,
+  msgId: string,
+  downloadable: boolean | undefined,
+): "new" | "upgrade" | "duplicate" {
+  if (!deps.hasEventId(msgId)) return "new";
+  if (
+    downloadable &&
+    deps.hasEventMedia !== undefined &&
+    !deps.hasEventMedia(msgId)
+  ) {
+    return "upgrade";
+  }
+  return "duplicate";
+}
+
 async function storeValidatedIncomingMessage(
   deps: MessageIngestDeps,
   waMsg: BaileysIncomingMessage,
@@ -175,7 +192,12 @@ async function storeValidatedIncomingMessage(
       ? waMsg.key.id
       : null;
   const msgId = rawKeyId || `ev_${nowMs}_${randomBytes(4).toString("hex")}`;
-  if (deps.hasEventId(msgId)) {
+  const dedup = checkDuplicateOrMediaUpgrade(
+    deps,
+    msgId,
+    extracted.downloadable,
+  );
+  if (dedup === "duplicate") {
     return { ingested: false, reason: "duplicate" };
   }
 
@@ -206,6 +228,9 @@ async function storeValidatedIncomingMessage(
     extracted.media,
     extracted.downloadable,
   );
+  if (dedup === "upgrade" && !blob) {
+    return { ingested: false, reason: "duplicate" };
+  }
   const event = buildCapturedEvent(
     deps,
     waMsg,

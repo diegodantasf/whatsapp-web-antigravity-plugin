@@ -30,6 +30,30 @@ function handleInitialize(
   };
 }
 
+function buildNativeMediaBlock(
+  toolName: unknown,
+  result: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (toolName !== "whatsapp_get_media" || result.ok !== true) return null;
+  const rawMime = ownProp(result, "mimeType");
+  const base64Data = ownProp(result, "base64Data");
+  if (
+    typeof rawMime !== "string" ||
+    typeof base64Data !== "string" ||
+    base64Data.length === 0
+  ) {
+    return null;
+  }
+  const mimeType = rawMime.split(";")[0].trim().toLowerCase();
+  if (mimeType.startsWith("image/")) {
+    return { type: "image", data: base64Data, mimeType };
+  }
+  if (mimeType.startsWith("audio/")) {
+    return { type: "audio", data: base64Data, mimeType };
+  }
+  return null;
+}
+
 async function handleToolsCall(
   id: unknown,
   params: Record<string, unknown>,
@@ -53,18 +77,8 @@ async function handleToolsCall(
   const content: Record<string, unknown>[] = [
     { type: "text", text: JSON.stringify(result, null, 2) },
   ];
-  const mimeType = ownProp(result, "mimeType");
-  const base64Data = ownProp(result, "base64Data");
-  if (
-    toolName === "whatsapp_get_media" &&
-    result.ok === true &&
-    typeof mimeType === "string" &&
-    mimeType.startsWith("image/") &&
-    typeof base64Data === "string" &&
-    base64Data.length > 0
-  ) {
-    content.push({ type: "image", data: base64Data, mimeType });
-  }
+  const mediaBlock = buildNativeMediaBlock(toolName, result);
+  if (mediaBlock) content.push(mediaBlock);
   return {
     jsonrpc: "2.0",
     id,

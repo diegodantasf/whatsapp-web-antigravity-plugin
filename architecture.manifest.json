@@ -1047,6 +1047,13 @@
       "contextConeExempt": false
     },
     {
+      "path": "tests/media_audio_history.test.ts",
+      "layer": "test",
+      "responsibility": "History audio media downloads, stub binary upgrades, MCP audio content blocks, and audio/video type alias tests",
+      "capabilities": [],
+      "contextConeExempt": false
+    },
+    {
       "path": "tests/history_backfill.test.ts",
       "layer": "test",
       "responsibility": "Hybrid 14-day retroactive history sync, on-demand pagination, chronological sorting, and before-cursor tests",

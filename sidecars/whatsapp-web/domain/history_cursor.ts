@@ -200,3 +200,44 @@ export function selectPullBackfillTargets(
     ? { ok: true, targets: [hit] }
     : { ok: false, error: "Contact is not enabled for pulling events." };
 }
+
+const MEDIA_STUB_TYPES = new Set([
+  "image",
+  "video",
+  "gif",
+  "video_note",
+  "audio",
+  "voice_note",
+  "document",
+  "sticker",
+]);
+
+function isSyntheticEventId(id: string): boolean {
+  return id.startsWith("ev_") || id.startsWith("sent_");
+}
+
+function isUndownloadedMediaStub(ev: CapturedEvent): boolean {
+  return MEDIA_STUB_TYPES.has(ev.type) && ev.media?.hasBinary !== true;
+}
+
+export function findOldestAnchorEvent(
+  events: readonly CapturedEvent[],
+  jid: string,
+): CapturedEvent | null {
+  const norm = normalizeJid(jid);
+  if (!norm) return null;
+  let oldest: CapturedEvent | null = null;
+  let newest: CapturedEvent | null = null;
+  let newestStub: CapturedEvent | null = null;
+  for (const ev of events) {
+    if (normalizeJid(ev.contactJid) !== norm) continue;
+    if (isUndownloadedMediaStub(ev)) newestStub = ev;
+    if (isSyntheticEventId(ev.id)) continue;
+    if (!oldest) oldest = ev;
+    newest = ev;
+  }
+  if (newestStub && newest && newest.id !== newestStub.id) {
+    return newest;
+  }
+  return oldest;
+}

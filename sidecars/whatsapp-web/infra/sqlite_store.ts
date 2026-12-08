@@ -297,6 +297,12 @@ export function createEncryptedSqliteStore(
         "SELECT 1 AS c FROM events WHERE id = ? LIMIT 1",
         id,
       ) > 0,
+    hasEventMedia: (eventId) =>
+      readCount(
+        state.db,
+        "SELECT 1 AS c FROM event_media WHERE event_id = ? LIMIT 1",
+        eventId,
+      ) > 0,
     hasEventsForContact: (jid) =>
       readCount(
         state.db,

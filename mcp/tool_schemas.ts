@@ -90,7 +90,7 @@ export const MCP_TOOLS: readonly McpToolSchema[] = [
   {
     name: "whatsapp_get_media",
     description:
-      "Retrieve the decrypted binary attachment (base64 + metadata, plus native MCP image block for image/*) for a captured media event strictly owned by an allowPull-enabled 1:1 contact.",
+      "Retrieve the decrypted binary attachment (base64 + metadata, plus native MCP image block for image/* and native MCP audio block for audio/*) for a captured media event strictly owned by an allowPull-enabled 1:1 contact.",
     inputSchema: {
       type: "object",
       properties: {

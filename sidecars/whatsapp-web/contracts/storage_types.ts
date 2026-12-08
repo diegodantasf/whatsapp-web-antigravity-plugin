@@ -117,6 +117,7 @@ export interface EncryptedSqliteStore {
   upsertEvent(event: CapturedEvent, mediaBlob?: SaveMediaBlobInput): void;
   upsertEventsBatch(events: readonly CapturedEvent[]): void;
   hasEventId(id: string): boolean;
+  hasEventMedia(eventId: string): boolean;
   hasEventsForContact(jid: string): boolean;
   getEventCount(): number;
   queryEvents(opts?: SqliteEventQuery): CapturedEvent[];
